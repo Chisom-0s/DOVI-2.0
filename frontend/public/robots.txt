@@ -6,31 +6,37 @@ Allow: /
 Allow: /products
 Allow: /products/*
 Allow: /categories/*
+Allow: /campaigns/*
+Allow: /deals
+Allow: /save2own
 Allow: /about
-Allow: /about.html
 Allow: /faq
-Allow: /faq.html
 Allow: /contact
-Allow: /contact.html
 Allow: /shipping
-Allow: /shipping.html
 Allow: /returns
-Allow: /returns.html
 Allow: /terms
-Allow: /terms.html
 Allow: /privacy
-Allow: /privacy.html
 Allow: /sitemap.xml
+Allow: /sitemap.xsl
 
-# Protect private account areas, checkout, and admin routes
+# Protect private account areas, checkout, payments, and admin routes
 Disallow: /admin/
+Disallow: /admin/*
 Disallow: /api/
+Disallow: /api/*
 Disallow: /checkout
 Disallow: /checkout/*
 Disallow: /cart
+Disallow: /order/
+Disallow: /order/*
+Disallow: /orders/
 Disallow: /orders/*
+Disallow: /payment/
+Disallow: /payment/*
 Disallow: /dashboard/
 Disallow: /dashboard/*
+Disallow: /save2own/goals/
+Disallow: /save2own/goals/*
 Disallow: /vendor/
 Disallow: /vendor/*
 Disallow: /login
@@ -38,6 +44,7 @@ Disallow: /register
 Disallow: /reset-password
 Disallow: /forgot-password
 Disallow: /verify-email
+Disallow: /search
 
 # Allow legitimate search engines and AI knowledge crawlers
 User-agent: Googlebot
