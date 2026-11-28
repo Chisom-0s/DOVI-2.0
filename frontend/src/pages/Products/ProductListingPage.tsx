@@ -73,9 +73,8 @@ export default function ProductListingPage() {
   const [categories, setCategories] = useState<CategoryItem[]>(() => getActiveStorefrontCategories());
   const [fetchError, setFetchError] = useState<APIError | null>(null);
 
-  // Filter Drawer & Sort Drawer States
+  // Filter Drawer State
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
-  const [showMobileSort, setShowMobileSort] = useState(false);
 
   // Draft Filter States inside Drawer
   const [draftCategory, setDraftCategory] = useState(categoryParam);
@@ -301,33 +300,6 @@ export default function ProductListingPage() {
 
   return (
     <div className="container product-listing-layout">
-      {/* Floating Mobile Action Bar (Fixed on phones & tablets) */}
-      <div className="mobile-floating-bar hide-desktop">
-        <button
-          onClick={() => setShowMobileSort(true)}
-          className="floating-action-btn"
-          aria-label="Sort products"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <polyline points="19 12 12 19 5 12"></polyline>
-          </svg>
-          <span>Sort</span>
-        </button>
-        <div className="floating-divider"></div>
-        <button
-          onClick={openFilterDrawer}
-          className="floating-action-btn"
-          aria-label="Filter products"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
-          </svg>
-          <span>Filters</span>
-          {activeFilterCount > 0 && <span className="floating-badge-count">{activeFilterCount}</span>}
-        </button>
-      </div>
-
       {/* Desktop Filters Sidebar (Always present on large screens >= 1024px) */}
       <aside className="product-listing__sidebar hide-mobile">
         <div style={sidebarHeaderStyles}>
@@ -510,113 +482,7 @@ export default function ProductListingPage() {
 
       {/* Main Listing Content */}
       <div style={mainContentStyles}>
-        {/* Horizontal Category Quick-Bar Matching Home Page */}
-        <div style={categoryQuickBarWrapperStyles} className="category-quick-bar">
-          <button
-            type="button"
-            onClick={() => updateFilters({ category: null, subcategory: null })}
-            style={{
-              ...categoryQuickPillStyles,
-              backgroundColor: !categoryParam ? 'var(--color-primary)' : '#ffffff',
-              color: !categoryParam ? '#ffffff' : 'var(--color-text)',
-              borderColor: !categoryParam ? 'var(--color-primary)' : 'var(--color-border)',
-              fontWeight: !categoryParam ? 700 : 500,
-            }}
-          >
-            🛍️ All Categories
-          </button>
-          {categories.map(cat => {
-            const isSelected = categoryParam === cat.slug;
-            return (
-              <button
-                key={cat.slug}
-                type="button"
-                onClick={() => updateFilters({ category: isSelected ? null : cat.slug, subcategory: null })}
-                style={{
-                  ...categoryQuickPillStyles,
-                  backgroundColor: isSelected ? 'var(--color-primary)' : '#ffffff',
-                  color: isSelected ? '#ffffff' : 'var(--color-text)',
-                  borderColor: isSelected ? 'var(--color-primary)' : 'var(--color-border)',
-                  fontWeight: isSelected ? 700 : 500,
-                }}
-              >
-                {cat.icon && <span style={{ marginRight: '6px' }}>{cat.icon}</span>}
-                <span>{cat.name}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Horizontal Subcategory Quick-Bar when a Main Category is selected */}
-        {categoryParam && activeSubcategories.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              overflowX: 'auto',
-              padding: '8px 12px',
-              marginTop: '-16px',
-              marginBottom: 'var(--space-2)',
-              backgroundColor: 'var(--color-bg-subtle)',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--color-border)',
-              scrollbarWidth: 'none',
-            }}
-          >
-            <span
-              style={{
-                fontSize: '11.5px',
-                fontWeight: 700,
-                color: 'var(--color-text-muted)',
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-                whiteSpace: 'nowrap',
-                marginRight: '4px',
-              }}
-            >
-              Subcategories:
-            </span>
-            <button
-              type="button"
-              onClick={() => updateFilters({ subcategory: null })}
-              style={{
-                ...categoryQuickPillStyles,
-                padding: '5px 12px',
-                fontSize: '12px',
-                backgroundColor: !subcategoryParam ? '#111827' : '#ffffff',
-                color: !subcategoryParam ? '#ffffff' : 'var(--color-text)',
-                borderColor: !subcategoryParam ? '#111827' : 'var(--color-border)',
-                fontWeight: !subcategoryParam ? 700 : 500,
-              }}
-            >
-              All in {activeCategoryObj?.name || 'Category'}
-            </button>
-            {activeSubcategories.map(sub => {
-              const isSubSelected = subcategoryParam === sub.slug || subcategoryParam === sub.id;
-              return (
-                <button
-                  key={sub.id}
-                  type="button"
-                  onClick={() => updateFilters({ subcategory: isSubSelected ? null : sub.slug })}
-                  style={{
-                    ...categoryQuickPillStyles,
-                    padding: '5px 12px',
-                    fontSize: '12px',
-                    backgroundColor: isSubSelected ? 'var(--color-primary)' : '#ffffff',
-                    color: isSubSelected ? '#ffffff' : 'var(--color-text)',
-                    borderColor: isSubSelected ? 'var(--color-primary)' : 'var(--color-border)',
-                    fontWeight: isSubSelected ? 700 : 500,
-                  }}
-                >
-                  {sub.name}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Campaign Header Showcase */}
+        {/* Campaign Header Showcase (Only shown when viewing a specific promotional campaign) */}
         {campaignParam && (
           <div
             style={{
@@ -667,68 +533,87 @@ export default function ProductListingPage() {
           </div>
         )}
 
-        {/* Results Header Info & Active Filters Bar */}
-        <div style={resultsHeaderStyles}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-              {searchParam && (
-                <span style={resultsCountStyles}>
-                  Results for &ldquo;<strong>{searchParam}</strong>&rdquo;
-                </span>
-              )}
+        {/* Primary Browsing Control Row: Sort on Left, Filter on Right */}
+        <div className="marketplace-control-row">
+          {/* Left: Sort */}
+          <div className="marketplace-sort-wrapper">
+            <label htmlFor="sort-dropdown" style={sortLabelStyles}>
+              Sort by:
+            </label>
+            <select
+              id="sort-dropdown"
+              value={sortParam}
+              onChange={e => updateFilters({ sort: e.target.value })}
+              className="marketplace-sort-select"
+              aria-label="Sort products"
+            >
+              <option value="newest">Newest Arrivals</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+              <option value="rating">Top Rated</option>
+            </select>
+          </div>
 
-              {/* Desktop Filters Trigger Button */}
-              <button
-                type="button"
-                onClick={openFilterDrawer}
-                className="desktop-filter-modal-trigger"
-                title="Open Filters Drawer"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
-                </svg>
-                <span>Filter Options</span>
-                {activeFilterCount > 0 && <span className="desktop-filter-badge">{activeFilterCount}</span>}
-              </button>
-            </div>
+          {/* Right: Filter */}
+          <button
+            type="button"
+            onClick={openFilterDrawer}
+            className="marketplace-filter-trigger-btn"
+            title="Open Filters"
+            aria-label="Filter products"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+            </svg>
+            <span>Filter</span>
+            {activeFilterCount > 0 && <span className="desktop-filter-badge">{activeFilterCount}</span>}
+          </button>
+        </div>
 
-            {/* Active Filter Chips */}
+        {/* Search Query & Active Filter Chips Bar */}
+        {(searchParam || hasActiveFilters) && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '6px' }}>
+            {searchParam && (
+              <span style={resultsCountStyles}>
+                Results for &ldquo;<strong>{searchParam}</strong>&rdquo;
+              </span>
+            )}
             {hasActiveFilters && (
               <div style={activeChipsContainerStyles}>
                 {activeCategoryObj && (
                   <span style={chipStyles}>
                     Category: {activeCategoryObj.name}
-                    <button type="button" onClick={() => updateFilters({ category: null, subcategory: null })} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={() => updateFilters({ category: null, subcategory: null })} style={chipRemoveBtnStyles} aria-label="Remove category filter">&times;</button>
                   </span>
                 )}
                 {activeSubcategoryObj && (
                   <span style={chipStyles}>
                     Subcategory: {activeSubcategoryObj.name}
-                    <button type="button" onClick={() => updateFilters({ subcategory: null })} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={() => updateFilters({ subcategory: null })} style={chipRemoveBtnStyles} aria-label="Remove subcategory filter">&times;</button>
                   </span>
                 )}
                 {(minPriceParam || maxPriceParam) && (
                   <span style={chipStyles}>
                     ₦{minPriceParam || '0'} – ₦{maxPriceParam || 'Max'}
-                    <button type="button" onClick={() => updateFilters({ min_price: null, max_price: null })} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={() => updateFilters({ min_price: null, max_price: null })} style={chipRemoveBtnStyles} aria-label="Remove price filter">&times;</button>
                   </span>
                 )}
                 {minRatingParam && (
                   <span style={chipStyles}>
                     ★ {minRatingParam}+ rating
-                    <button type="button" onClick={() => updateFilters({ min_rating: null })} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={() => updateFilters({ min_rating: null })} style={chipRemoveBtnStyles} aria-label="Remove rating filter">&times;</button>
                   </span>
                 )}
                 {inStockParam && (
                   <span style={chipStyles}>
                     In Stock Only
-                    <button type="button" onClick={() => updateFilters({ in_stock: null })} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={() => updateFilters({ in_stock: null })} style={chipRemoveBtnStyles} aria-label="Remove in-stock filter">&times;</button>
                   </span>
                 )}
                 {searchParam && (
                   <span style={chipStyles}>
                     &ldquo;{searchParam}&rdquo;
-                    <button type="button" onClick={handleClearSearch} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={handleClearSearch} style={chipRemoveBtnStyles} aria-label="Remove search query">&times;</button>
                   </span>
                 )}
                 {campaignParam && (
@@ -738,7 +623,7 @@ export default function ProductListingPage() {
                                campaignParam === 'rewards' ? '🎁 Free Gifts & Rewards' :
                                campaignParam === 'black-friday' ? '🔥 Black Friday Mega Deals' :
                                campaignParam === 'launch' ? '🚀 Launch Specials' : campaignParam}
-                    <button type="button" onClick={() => updateFilters({ campaign: null })} style={chipRemoveBtnStyles}>&times;</button>
+                    <button type="button" onClick={() => updateFilters({ campaign: null })} style={chipRemoveBtnStyles} aria-label="Remove campaign filter">&times;</button>
                   </span>
                 )}
                 <button type="button" onClick={handleClearAllFilters} style={chipClearAllStyles}>
@@ -747,23 +632,7 @@ export default function ProductListingPage() {
               </div>
             )}
           </div>
-
-          {/* Sort Dropdown */}
-          <div style={sortWrapperStyles} className="hide-mobile">
-            <label htmlFor="sort-dropdown" style={sortLabelStyles}>Sort by:</label>
-            <select
-              id="sort-dropdown"
-              value={sortParam}
-              onChange={e => updateFilters({ sort: e.target.value })}
-              style={selectStyles}
-            >
-              <option value="newest">Newest Arrivals</option>
-              <option value="price_asc">Price: Low to High</option>
-              <option value="price_desc">Price: High to Low</option>
-              <option value="rating">Top Rated</option>
-            </select>
-          </div>
-        </div>
+        )}
 
         {/* Products Grid */}
         {isLoading && products.length === 0 ? (
@@ -1054,122 +923,61 @@ export default function ProductListingPage() {
         </div>
       )}
 
-      {/* Mobile Sort Drawer Overlay */}
-      {showMobileSort && (
-        <div className="mobile-sort-overlay hide-desktop" onClick={() => setShowMobileSort(false)}>
-          <div className="mobile-sort-drawer" onClick={e => e.stopPropagation()}>
-            <div className="mobile-sort-header">
-              <h3>Sort By</h3>
-              <button onClick={() => setShowMobileSort(false)} aria-label="Close sort menu">&times;</button>
-            </div>
-            <div className="mobile-sort-options">
-              {[
-                { value: 'newest', label: 'Newest Arrivals' },
-                { value: 'price_asc', label: 'Price: Low to High' },
-                { value: 'price_desc', label: 'Price: High to Low' },
-                { value: 'rating', label: 'Top Rated' },
-              ].map(opt => (
-                <button
-                  key={opt.value}
-                  className={`mobile-sort-opt ${sortParam === opt.value ? 'active' : ''}`}
-                  onClick={() => {
-                    updateFilters({ sort: opt.value });
-                    setShowMobileSort(false);
-                  }}
-                >
-                  {opt.label}
-                  {sortParam === opt.value && (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12"></polyline>
-                    </svg>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Inline Styles & Responsive Overrides */}
       <style>{`
-        /* Mobile Floating Filter/Sort Bar */
-        .mobile-floating-bar {
-          position: fixed;
-          bottom: var(--bottom-nav-total);
-          left: 0;
-          right: 0;
-          height: 52px;
-          background-color: #ffffff;
-          box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.08);
+        /* Primary Product Browsing Control Row */
+        .marketplace-control-row {
           display: flex;
           align-items: center;
-          z-index: 190;
-          border-top: 1px solid var(--color-border);
+          justify-content: space-between;
+          gap: 12px;
+          padding: 6px 0 12px 0;
+          border-bottom: 1px solid var(--color-border);
+          margin-bottom: 4px;
+          width: 100%;
         }
 
-        @media (min-width: 768px) {
-          .mobile-floating-bar {
-            bottom: 0;
-            height: calc(52px + var(--safe-bottom));
-            padding-bottom: var(--safe-bottom);
-          }
-        }
-        
-        .floating-action-btn {
-          flex: 1;
-          height: 100%;
-          min-width: 0;
+        .marketplace-sort-wrapper {
           display: flex;
           align-items: center;
-          justify-content: center;
           gap: 8px;
-          background: none;
-          border: none;
+        }
+
+        .marketplace-sort-select {
+          padding: 7px 12px;
+          border: 1px solid var(--color-border);
+          border-radius: var(--radius-md, 8px);
+          font-size: 13.5px;
+          font-weight: 500;
+          background-color: #ffffff;
           color: var(--color-text);
-          font-weight: 600;
-          font-size: var(--text-sm);
           cursor: pointer;
-          position: relative;
+          outline: none;
+          transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
 
-        .floating-action-btn:active {
-          background-color: var(--color-bg-subtle);
+        .marketplace-sort-select:focus {
+          border-color: var(--color-primary);
+          box-shadow: 0 0 0 2px rgba(255, 122, 0, 0.15);
         }
 
-        .floating-divider {
-          width: 1px;
-          height: 30px;
-          background-color: var(--color-border);
-        }
-
-        .floating-badge-count {
-          background-color: var(--color-primary);
-          color: #ffffff;
-          font-size: 11px;
-          font-weight: 700;
-          padding: 1px 6px;
-          border-radius: 9999px;
-          min-width: 18px;
-          text-align: center;
-        }
-
-        /* Desktop Filter Button in Results Header */
-        .desktop-filter-modal-trigger {
+        .marketplace-filter-trigger-btn {
           display: inline-flex;
           align-items: center;
-          gap: 6px;
-          padding: 6px 14px;
+          gap: 7px;
+          padding: 7px 16px;
           border: 1px solid var(--color-border);
-          border-radius: var(--radius-full);
+          border-radius: var(--radius-full, 9999px);
           background-color: #ffffff;
           color: var(--color-text);
-          font-size: 13px;
+          font-size: 13.5px;
           font-weight: 600;
           cursor: pointer;
           transition: all 180ms ease;
+          flex-shrink: 0;
         }
 
-        .desktop-filter-modal-trigger:hover {
+        .marketplace-filter-trigger-btn:hover {
           border-color: var(--color-primary);
           color: var(--color-primary);
           background-color: rgba(255, 122, 0, 0.04);
@@ -1178,10 +986,12 @@ export default function ProductListingPage() {
         .desktop-filter-badge {
           background-color: var(--color-primary);
           color: #ffffff;
-          font-size: 10px;
+          font-size: 11px;
           font-weight: 700;
           border-radius: 9999px;
-          padding: 1px 6px;
+          padding: 1px 7px;
+          min-width: 18px;
+          text-align: center;
         }
 
         /* Universal Filter Drawer Overlay (Mobile bottom-sheet & Desktop panel) */
@@ -1279,82 +1089,6 @@ export default function ProductListingPage() {
           background-color: #ffffff;
         }
 
-        /* Mobile Sort Drawer */
-        .mobile-sort-overlay {
-          position: fixed;
-          top: 0;
-          left: 0;
-          right: 0;
-          bottom: 0;
-          background-color: rgba(0,0,0,0.55);
-          backdrop-filter: blur(3px);
-          z-index: 1000;
-          display: flex;
-          align-items: flex-end;
-          animation: doviFadeIn 0.2s ease;
-        }
-
-        .mobile-sort-drawer {
-          background-color: #ffffff;
-          width: 100%;
-          border-top-left-radius: 20px;
-          border-top-right-radius: 20px;
-          padding: 20px 20px calc(20px + var(--safe-bottom)) 20px;
-          max-height: 85vh;
-          overflow-y: auto;
-          animation: doviSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-
-        .mobile-sort-header {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-bottom: 16px;
-        }
-
-        .mobile-sort-header h3 {
-          margin: 0;
-          font-size: var(--text-lg);
-          font-weight: 700;
-        }
-
-        .mobile-sort-header button {
-          background: none;
-          border: none;
-          font-size: 26px;
-          line-height: 1;
-          color: var(--color-text-muted);
-          cursor: pointer;
-        }
-
-        .mobile-sort-options {
-          display: flex;
-          flex-direction: column;
-        }
-
-        .mobile-sort-opt {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: 16px 0;
-          min-height: var(--tap-min);
-          background: none;
-          border: none;
-          border-bottom: 1px solid var(--color-border);
-          font-size: var(--text-base);
-          color: var(--color-text);
-          cursor: pointer;
-        }
-
-        .mobile-sort-opt:last-child {
-          border-bottom: none;
-        }
-
-        .mobile-sort-opt.active {
-          color: var(--color-primary);
-          font-weight: 700;
-        }
-
         /* Continuous Scroll Loading Spinner */
         .continuous-loading-indicator {
           display: flex;
@@ -1410,7 +1144,7 @@ export default function ProductListingPage() {
             display: flex !important;
           }
           .product-listing-layout {
-            padding-bottom: calc(56px + var(--safe-bottom) + var(--space-6));
+            padding-bottom: var(--space-6);
           }
         }
       `}</style>
@@ -1533,18 +1267,7 @@ const mainContentStyles: React.CSSProperties = {
   minWidth: 0,
   display: 'flex',
   flexDirection: 'column',
-  gap: 'var(--space-6)',
-};
-
-const resultsHeaderStyles: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'flex-start',
-  justifyContent: 'space-between',
-  flexWrap: 'wrap',
-  gap: 'var(--space-3) var(--space-4)',
-  borderBottom: '1px solid var(--color-border)',
-  paddingBottom: 'var(--space-3)',
-  minWidth: 0,
+  gap: 'var(--space-3)',
 };
 
 const resultsCountStyles: React.CSSProperties = {
@@ -1594,26 +1317,9 @@ const chipClearAllStyles: React.CSSProperties = {
   padding: '3px 6px',
 };
 
-const sortWrapperStyles: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 'var(--space-2)',
-  flexShrink: 0,
-};
-
 const sortLabelStyles: React.CSSProperties = {
   fontSize: 'var(--text-sm)',
   color: 'var(--color-text-muted)',
-};
-
-const selectStyles: React.CSSProperties = {
-  padding: '6px 12px',
-  border: '1px solid var(--color-border)',
-  borderRadius: 'var(--radius-md)',
-  fontSize: 'var(--text-sm)',
-  outline: 'none',
-  backgroundColor: 'var(--color-bg)',
-  cursor: 'pointer',
 };
 
 const actionButtonStyles: React.CSSProperties = {
@@ -1665,31 +1371,6 @@ const emptyStyles: React.CSSProperties = {
   textAlign: 'center',
   padding: 'var(--space-16) 0',
   color: 'var(--color-text-muted)',
-};
-
-const categoryQuickBarWrapperStyles: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '8px',
-  overflowX: 'auto',
-  paddingBottom: '10px',
-  marginBottom: 'var(--space-4)',
-  scrollbarWidth: 'none',
-  msOverflowStyle: 'none',
-  WebkitOverflowScrolling: 'touch',
-};
-
-const categoryQuickPillStyles: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  whiteSpace: 'nowrap',
-  padding: '7px 14px',
-  borderRadius: 'var(--radius-full)',
-  border: '1px solid',
-  fontSize: 'var(--text-xs)',
-  cursor: 'pointer',
-  transition: 'all var(--transition-fast)',
-  flexShrink: 0,
 };
 
 const campaignShowcaseStyles: React.CSSProperties = {

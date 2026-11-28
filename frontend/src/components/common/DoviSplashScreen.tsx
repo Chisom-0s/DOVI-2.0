@@ -34,10 +34,11 @@ export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) 
     left: 0,
     right: 0,
     bottom: 0,
-    width: '100%',
-    height: '100vh',
-    backgroundColor: 'var(--color-bg, #ffffff)',
-    background: 'radial-gradient(circle, #ffffff 0%, #f9fafb 100%)',
+    width: '100vw',
+    height: '100dvh',
+    minHeight: '100vh',
+    backgroundColor: '#ffffff',
+    background: '#ffffff',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
@@ -47,7 +48,9 @@ export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) 
     transition: 'opacity 500ms ease-in-out',
     opacity: isFadingOut ? 0 : 1,
     pointerEvents: isFadingOut ? 'none' : 'auto',
-    padding: '24px',
+    padding: 0,
+    margin: 0,
+    border: 'none',
     boxSizing: 'border-box',
   };
 
@@ -57,15 +60,28 @@ export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) 
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
-    maxWidth: '400px',
+    maxWidth: '360px',
+    padding: '0 24px',
+    boxSizing: 'border-box',
+    border: 'none',
+    background: 'transparent',
   };
 
   const logoStyles: React.CSSProperties = {
-    height: '240px',
     width: 'auto',
+    height: 'auto',
+    maxWidth: 'min(220px, 65vw)',
+    maxHeight: 'min(220px, 32vh)',
+    aspectRatio: '1 / 1',
     objectFit: 'contain',
-    transition: 'transform 1000ms cubic-bezier(0.16, 1, 0.3, 1), opacity 1000ms ease-out',
-    transform: isAnimated ? 'scale(1)' : 'scale(0.85)',
+    objectPosition: 'center',
+    mixBlendMode: 'multiply',
+    display: 'block',
+    border: 'none',
+    outline: 'none',
+    boxShadow: 'none',
+    transition: 'transform 800ms cubic-bezier(0.16, 1, 0.3, 1), opacity 800ms ease-out',
+    transform: isAnimated ? 'scale(1)' : 'scale(0.92)',
     opacity: isAnimated ? 1 : 0,
   };
 
@@ -135,7 +151,7 @@ export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) 
       <div
         style={{
           position: 'absolute',
-          bottom: '28px',
+          bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
           left: 0,
           right: 0,
           textAlign: 'center',
