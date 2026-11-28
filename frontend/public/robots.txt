@@ -1,7 +1,12 @@
-# DoviShop Robots.txt (https://dovishop.com)
-# Centralized Student Marketplace: Dovi — Shop Smart. Feel Good.
+# ============================================================
+# DOVI Marketplace — Robots Exclusion Protocol (robots.txt)
+# Canonical Host: https://dovishop.com
+# Specification: RFC 9309 / Google Search Central Guidelines
+# ============================================================
 
 User-agent: *
+
+# Public Storefront, Catalog & Knowledge Pages
 Allow: /
 Allow: /products
 Allow: /products/*
@@ -16,63 +21,59 @@ Allow: /shipping
 Allow: /returns
 Allow: /terms
 Allow: /privacy
+
+# Public Resources & Assets Required for Full Page Rendering
+Allow: /assets/
+Allow: /*.js$
+Allow: /*.css$
+Allow: /*.png$
+Allow: /*.jpg$
+Allow: /*.jpeg$
+Allow: /*.svg$
+Allow: /*.webp$
+Allow: /*.ico$
+Allow: /*.woff$
+Allow: /*.woff2$
+
+# Official XML Sitemap & Stylesheet
 Allow: /sitemap.xml
 Allow: /sitemap.xsl
 
-# Protect private account areas, checkout, payments, and admin routes
+# Disallow Administration & Vendor Management
 Disallow: /admin/
 Disallow: /admin/*
-Disallow: /api/
-Disallow: /api/*
+Disallow: /vendor/
+Disallow: /vendor/*
+
+# Disallow Private Customer Accounts & Dashboards
+Disallow: /dashboard/
+Disallow: /dashboard/*
+Disallow: /save2own/goals/
+Disallow: /save2own/goals/*
+
+# Disallow Shopping Cart, Checkout, Orders & Payment Processing
+Disallow: /cart
 Disallow: /checkout
 Disallow: /checkout/*
-Disallow: /cart
 Disallow: /order/
 Disallow: /order/*
 Disallow: /orders/
 Disallow: /orders/*
 Disallow: /payment/
 Disallow: /payment/*
-Disallow: /dashboard/
-Disallow: /dashboard/*
-Disallow: /save2own/goals/
-Disallow: /save2own/goals/*
-Disallow: /vendor/
-Disallow: /vendor/*
+
+# Disallow Authentication & Credential Management
 Disallow: /login
 Disallow: /register
-Disallow: /reset-password
 Disallow: /forgot-password
+Disallow: /reset-password
 Disallow: /verify-email
+
+# Disallow Internal Search Results & Backend API
 Disallow: /search
+Disallow: /api/
+Disallow: /api/*
 
-# Allow legitimate search engines and AI knowledge crawlers
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: SmartsuppBot
-Allow: /
-
-User-agent: Mira
-Allow: /
-
-User-agent: SmartsuppMira
-Allow: /
-
-User-agent: GPTBot
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-User-agent: CCBot
-Allow: /
-
+# Sitemap Index Directive
 Sitemap: https://dovishop.com/sitemap.xml
 Host: https://dovishop.com
