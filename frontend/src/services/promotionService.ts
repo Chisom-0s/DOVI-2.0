@@ -1,3 +1,4 @@
+import apiClient from '@/api/client';
 import type { PromotionalCampaign, CampaignAuditLog } from '@/types';
 
 export const DEFAULT_CAMPAIGN: PromotionalCampaign = {
@@ -135,6 +136,19 @@ export function saveLocalAuditLogs(logs: CampaignAuditLog[]): void {
 
 export async function fetchAuthoritativeCampaigns(): Promise<PromotionalCampaign[]> {
   try {
+    const { data } = await apiClient.get('/api/v1/promotions/campaigns/');
+    const rawList = Array.isArray(data) ? data : (data?.results || []);
+    if (rawList.length > 0) {
+      const evaluated = rawList.map((c: any) => ({
+        ...c,
+        status: computeCampaignStatus(c),
+      }));
+      saveLocalCampaigns(evaluated);
+      return evaluated;
+    }
+  } catch {}
+
+  try {
     const res = await fetch('/__dovi_delivery_db__');
     if (res.ok) {
       const store = await res.json();
@@ -148,19 +162,6 @@ export async function fetchAuthoritativeCampaigns(): Promise<PromotionalCampaign
           saveLocalAuditLogs(store.campaignAuditLogs);
         }
         return evaluated;
-      }
-    }
-  } catch {}
-
-  try {
-    const apiRes = await fetch('/api/v1/promotions/campaigns/');
-    if (apiRes.ok) {
-      const data = await apiRes.json();
-      if (data?.results && Array.isArray(data.results)) {
-        return data.results.map((c: any) => ({
-          ...c,
-          status: computeCampaignStatus(c),
-        }));
       }
     }
   } catch {}

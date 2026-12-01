@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { adminApi, DEFAULT_HERO_BANNERS } from '@/api/admin';
+import { adminApi } from '@/api/admin';
 import type { HomepageBanner, HomepageSection, APIError } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 import { ApiErrorMessage } from '@/components/common/ApiErrorMessage';
@@ -13,7 +13,7 @@ export default function HomepageManagerPage() {
   const [activeTab, setActiveTab] = useState<'merchandising' | 'banners' | 'sections'>('merchandising');
   const [banners, setBanners] = useState<HomepageBanner[]>([]);
   const [sections, setSections] = useState<HomepageSection[]>([]);
-  
+
   // Loading states
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<APIError | null>(null);
@@ -21,7 +21,7 @@ export default function HomepageManagerPage() {
   // Form overlays
   const [showBannerForm, setShowBannerForm] = useState(false);
   const [selectedBanner, setSelectedBanner] = useState<HomepageBanner | null>(null);
-  
+
   const [showSectionBuilder, setShowSectionBuilder] = useState(false);
   const [selectedSection, setSelectedSection] = useState<HomepageSection | null>(null);
 
@@ -103,7 +103,7 @@ export default function HomepageManagerPage() {
     const temp = updated[index];
     updated[index] = updated[nextIndex];
     updated[nextIndex] = temp;
-    
+
     setBanners(updated);
 
     try {
@@ -116,19 +116,9 @@ export default function HomepageManagerPage() {
     }
   };
 
-  const handleResetDefaultCampaigns = async () => {
-    const confirm = window.confirm(
-      'Reset carousel to the 6 official promotional campaigns?\n(Christmas Deals, Limited-Time Deals, Free Gifts & Rewards, Launch Campaign, Black Friday Mega Deals, Save2Own Promo)'
-    );
-    if (!confirm) return;
-    try {
-      localStorage.setItem('dovi_homepage_banners_db', JSON.stringify(DEFAULT_HERO_BANNERS));
-      window.dispatchEvent(new Event('dovi:banners_updated'));
-      toast.success('Restored 6 promotional campaigns successfully.');
-      await fetchData();
-    } catch {
-      toast.error('Failed to reset banners.');
-    }
+  const handleRefreshBanners = async () => {
+    await fetchData();
+    toast.success('Refreshed banners from database.');
   };
 
   // --- Section Actions ---
@@ -195,7 +185,7 @@ export default function HomepageManagerPage() {
     const temp = updated[index];
     updated[index] = updated[nextIndex];
     updated[nextIndex] = temp;
-    
+
     setSections(updated);
 
     try {
@@ -279,16 +269,16 @@ export default function HomepageManagerPage() {
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 type="button"
-                onClick={handleResetDefaultCampaigns}
+                onClick={handleRefreshBanners}
                 style={{
                   ...actionBtnStyles,
                   backgroundColor: '#f1f5f9',
                   color: '#334155',
                   border: '1px solid #cbd5e1',
                 }}
-                title="Restore default 6 campaigns"
+                title="Reload banners from database"
               >
-                🔄 Restore 6 Campaigns
+                🔄 Refresh Banners
               </button>
               <button
                 type="button"
@@ -309,8 +299,11 @@ export default function HomepageManagerPage() {
               title="No Carousel Banners"
               subtitle="Get started by creating your first promotional hero banner."
               action={{
-                label: "Restore Default Campaigns",
-                onClick: handleResetDefaultCampaigns
+                label: "+ Create Banner",
+                onClick: () => {
+                  setSelectedBanner(null);
+                  setShowBannerForm(true);
+                },
               }}
             />
           ) : (

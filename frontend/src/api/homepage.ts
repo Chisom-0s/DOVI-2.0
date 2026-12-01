@@ -650,6 +650,44 @@ export const homepageApi = {
   getData: async (): Promise<HomepageData> => {
     const realProducts = await fetchRealBackendProducts();
 
+    try {
+      const { data } = await apiClient.get('/api/v1/homepage/');
+      if (data && Array.isArray(data.sections) && data.sections.length > 0) {
+        const normalizedBanners: HomepageBanner[] = Array.isArray(data.banners)
+          ? data.banners.map((b: any) => ({
+              ...b,
+              desktop_image_url: normalizeUrl(b.desktop_image_url) || b.desktop_image_url,
+              mobile_image_url: normalizeUrl(b.mobile_image_url) || b.mobile_image_url,
+              image_url: normalizeUrl(b.image_url || b.desktop_image_url) || b.image_url,
+            }))
+          : DEFAULT_HERO_BANNERS;
+
+        const normalizedSections: HomepageSection[] = data.sections
+          .filter((s: any) => s && s.is_active !== false)
+          .sort((a: any, b: any) => (a.sort_order ?? 99) - (b.sort_order ?? 99))
+          .map((s: any) => {
+            const backendProducts = Array.isArray(s.products)
+              ? s.products.map((p: any) => normalizeBackendProductToSummary(p))
+              : [];
+            const populatedProducts =
+              backendProducts.length > 0 ? backendProducts : populateProductsForSection(s, realProducts);
+            return {
+              ...s,
+              products: populatedProducts,
+            };
+          });
+
+        try {
+          localStorage.setItem('dovi_cached_homepage_sections', JSON.stringify(normalizedSections));
+        } catch { }
+
+        return {
+          banners: normalizedBanners.length > 0 ? normalizedBanners : DEFAULT_HERO_BANNERS,
+          sections: normalizedSections,
+        };
+      }
+    } catch { }
+
     const rawSections = getMockSections();
     const sections = rawSections
       .filter((s) => s.is_active)

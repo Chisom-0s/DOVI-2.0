@@ -3,6 +3,7 @@
 // Fulfillment Fulfillment Service
 // ============================================================
 
+import apiClient, { normalizeApiError } from '@/api/client';
 import type {
   ParcelClassification,
   ProductDeliveryAttributes,
@@ -17,710 +18,10 @@ import type {
   Product,
   ProductSummary,
 } from '../types';
-import { fetchSharedDbOnce } from './sharedDbSync';
 
 export const PRIMARY_DISPATCH_ORIGIN = 'Onitsha';
 
-export const DEFAULT_SEED_ROUTES: DeliveryRoute[] = [
-  {
-    "id": "route_f3b4eb8cde34",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Anambra",
-    "destination_city": "Awka",
-    "small_parcel_rate": 2500,
-    "heavy_parcel_rate": 6000,
-    "furniture_bulky_rate": 15000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 20000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_38c2c3d4686a",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Anambra",
-    "destination_city": "Onitsha",
-    "small_parcel_rate": 1500,
-    "heavy_parcel_rate": 4000,
-    "furniture_bulky_rate": 12000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 17000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "Same day - 1 business day",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_6d41a0751d24",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Anambra",
-    "destination_city": "Nnewi",
-    "small_parcel_rate": 2500,
-    "heavy_parcel_rate": 6000,
-    "furniture_bulky_rate": 15000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 20000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_8122825125d3",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Anambra",
-    "destination_city": "Ekwulobia",
-    "small_parcel_rate": 3000,
-    "heavy_parcel_rate": 7000,
-    "furniture_bulky_rate": 18000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 23000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_e9242d7245a9",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Lagos",
-    "destination_city": "Ikeja",
-    "small_parcel_rate": 4000,
-    "heavy_parcel_rate": 9000,
-    "furniture_bulky_rate": 20000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 25000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_78d07e897dd1",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Lagos",
-    "destination_city": "Lekki",
-    "small_parcel_rate": 4500,
-    "heavy_parcel_rate": 10000,
-    "furniture_bulky_rate": 22000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 27000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_535857e8c217",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Lagos",
-    "destination_city": "Victoria Island",
-    "small_parcel_rate": 4500,
-    "heavy_parcel_rate": 10000,
-    "furniture_bulky_rate": 22000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 27000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_84f705a3e8c5",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Lagos",
-    "destination_city": "Surulere",
-    "small_parcel_rate": 4000,
-    "heavy_parcel_rate": 9000,
-    "furniture_bulky_rate": 20000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 25000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_a9089b597b37",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Lagos",
-    "destination_city": "Yaba",
-    "small_parcel_rate": 4000,
-    "heavy_parcel_rate": 9000,
-    "furniture_bulky_rate": 20000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 25000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_cd1f4bb6a12a",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Lagos",
-    "destination_city": "All Cities",
-    "small_parcel_rate": 4500,
-    "heavy_parcel_rate": 10000,
-    "furniture_bulky_rate": 22000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 27000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_9497935c6844",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "FCT - Abuja",
-    "destination_city": "Garki",
-    "small_parcel_rate": 5000,
-    "heavy_parcel_rate": 11000,
-    "furniture_bulky_rate": 25000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 30000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_b93e1332d216",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "FCT - Abuja",
-    "destination_city": "Wuse",
-    "small_parcel_rate": 5000,
-    "heavy_parcel_rate": 11000,
-    "furniture_bulky_rate": 25000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 30000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_3c47a115e4f1",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "FCT - Abuja",
-    "destination_city": "Maitama",
-    "small_parcel_rate": 5500,
-    "heavy_parcel_rate": 12000,
-    "furniture_bulky_rate": 28000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 33000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_e68180dde014",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "FCT - Abuja",
-    "destination_city": "Gwarinpa",
-    "small_parcel_rate": 5000,
-    "heavy_parcel_rate": 11000,
-    "furniture_bulky_rate": 25000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 30000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_775b3100f11e",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "FCT - Abuja",
-    "destination_city": "All Cities",
-    "small_parcel_rate": 5000,
-    "heavy_parcel_rate": 11000,
-    "furniture_bulky_rate": 25000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 30000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_7ded7f673ffc",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Enugu",
-    "destination_city": "Enugu",
-    "small_parcel_rate": 2500,
-    "heavy_parcel_rate": 6000,
-    "furniture_bulky_rate": 15000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 20000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_e7736fb6ac88",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Enugu",
-    "destination_city": "Nsukka",
-    "small_parcel_rate": 3500,
-    "heavy_parcel_rate": 7500,
-    "furniture_bulky_rate": 18000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 23000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_7740670fcc15",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Rivers",
-    "destination_city": "Port Harcourt",
-    "small_parcel_rate": 4000,
-    "heavy_parcel_rate": 9000,
-    "furniture_bulky_rate": 20000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 25000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_e5dd3bbc64d1",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Rivers",
-    "destination_city": "Obio-Akpor",
-    "small_parcel_rate": 4000,
-    "heavy_parcel_rate": 9000,
-    "furniture_bulky_rate": 20000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 25000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-3 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_d2820439f57e",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Delta",
-    "destination_city": "Asaba",
-    "small_parcel_rate": 1500,
-    "heavy_parcel_rate": 4000,
-    "furniture_bulky_rate": 12000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 17000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "Same day - 1 business day",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_c5c58ae45a65",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Delta",
-    "destination_city": "Warri",
-    "small_parcel_rate": 5000,
-    "heavy_parcel_rate": 8500,
-    "furniture_bulky_rate": 20000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 27000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-20T18:04:01.335Z",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_eaeb30500543",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Imo",
-    "destination_city": "Owerri",
-    "small_parcel_rate": 2500,
-    "heavy_parcel_rate": 6000,
-    "furniture_bulky_rate": 15000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 20000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_75926d44bac7",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Imo",
-    "destination_city": "Orlu",
-    "small_parcel_rate": 3000,
-    "heavy_parcel_rate": 7000,
-    "furniture_bulky_rate": 18000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 23000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_a9a747d564e1",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Abia",
-    "destination_city": "Aba",
-    "small_parcel_rate": 2500,
-    "heavy_parcel_rate": 6000,
-    "furniture_bulky_rate": 15000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 20000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_56c88181f47a",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Abia",
-    "destination_city": "Umuahia",
-    "small_parcel_rate": 2500,
-    "heavy_parcel_rate": 6000,
-    "furniture_bulky_rate": 15000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 20000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_9b3216e90057",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Oyo",
-    "destination_city": "Ibadan",
-    "small_parcel_rate": 4500,
-    "heavy_parcel_rate": 10000,
-    "furniture_bulky_rate": 22000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 27000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "2-4 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_57f8fe59ace6",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Edo",
-    "destination_city": "Benin City",
-    "small_parcel_rate": 3000,
-    "heavy_parcel_rate": 7000,
-    "furniture_bulky_rate": 18000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 23000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "1-2 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_f1e657b7c14c",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Kano",
-    "destination_city": "Kano",
-    "small_parcel_rate": 6000,
-    "heavy_parcel_rate": 14000,
-    "furniture_bulky_rate": 30000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 35000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "3-5 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  },
-  {
-    "id": "route_c0d79e5e1a99",
-    "dispatch_origin": "Onitsha",
-    "destination_state": "Kaduna",
-    "destination_city": "Kaduna",
-    "small_parcel_rate": 5500,
-    "heavy_parcel_rate": 13000,
-    "furniture_bulky_rate": 28000,
-    "combined_small_heavy_rate": null,
-    "combined_furniture_rate": 33000,
-    "special_handling_surcharge": null,
-    "allows_furniture_small_consolidation": true,
-    "max_furniture_items_consolidated": 2,
-    "max_small_parcel_weight_kg": 15,
-    "max_heavy_parcel_weight_kg": 80,
-    "special_delivery_requirements": null,
-    "estimated_delivery_days": "3-5 business days",
-    "is_active": true,
-    "created_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_at": "2026-11-19T11:47:11.437760+00:00",
-    "updated_by_id": "admin-system",
-    "updated_by_email": "admin@dovi.com",
-    "updated_by_name": "Administrator"
-  }
-];
-
-
+export const DEFAULT_SEED_ROUTES: DeliveryRoute[] = [];
 
 export const PARCEL_CLASSIFICATION_LABELS: Record<ParcelClassification, string> = {
   SMALL_PARCEL: 'Small Parcel',
@@ -865,41 +166,20 @@ export interface EvaluableOrderItem {
   description?: string | null;
 }
 
-// In-memory store for environments without localStorage (e.g., Node test runner)
+// Authoritative in-memory cache populated strictly from backend API (no localStorage or JSON store)
 const memoryStore: DeliveryStoreState = {
-  routes: [...DEFAULT_SEED_ROUTES],
+  routes: [],
   rate_history: [],
   product_delivery_attributes: {},
   order_shipments: {},
 };
 
-function hasLocalStorage(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
-  } catch {
-    return false;
-  }
-}
-
 function readLocal<T>(key: string, fallback: T): T {
-  if (!hasLocalStorage()) {
-    if (key === STORAGE_KEYS.ROUTES) return (memoryStore.routes && memoryStore.routes.length > 0 ? memoryStore.routes : fallback) as unknown as T;
-    if (key === STORAGE_KEYS.RATE_HISTORY) return memoryStore.rate_history as unknown as T;
-    if (key === STORAGE_KEYS.PRODUCT_ATTRS) return memoryStore.product_delivery_attributes as unknown as T;
-    if (key === STORAGE_KEYS.ORDER_SHIPMENTS) return memoryStore.order_shipments as unknown as T;
-    return fallback;
-  }
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as T;
-    if (key === STORAGE_KEYS.ROUTES && Array.isArray(parsed) && parsed.length === 0) {
-      return fallback;
-    }
-    return parsed;
-  } catch {
-    return fallback;
-  }
+  if (key === STORAGE_KEYS.ROUTES) return (memoryStore.routes as unknown as T) ?? fallback;
+  if (key === STORAGE_KEYS.RATE_HISTORY) return memoryStore.rate_history as unknown as T;
+  if (key === STORAGE_KEYS.PRODUCT_ATTRS) return memoryStore.product_delivery_attributes as unknown as T;
+  if (key === STORAGE_KEYS.ORDER_SHIPMENTS) return memoryStore.order_shipments as unknown as T;
+  return fallback;
 }
 
 function writeLocal<T>(key: string, value: T): void {
@@ -907,133 +187,78 @@ function writeLocal<T>(key: string, value: T): void {
   if (key === STORAGE_KEYS.RATE_HISTORY) memoryStore.rate_history = value as unknown as DeliveryRateChangeRecord[];
   if (key === STORAGE_KEYS.PRODUCT_ATTRS) memoryStore.product_delivery_attributes = value as unknown as Record<string, ProductDeliveryAttributes>;
   if (key === STORAGE_KEYS.ORDER_SHIPMENTS) memoryStore.order_shipments = value as unknown as Record<string, OrderShipment[]>;
+}
 
-  if (hasLocalStorage()) {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // Ignore quota errors
-    }
-  }
+function mapBackendRoute(r: any): DeliveryRoute {
+  return {
+    ...r,
+    dispatch_origin: r.dispatch_origin || r.origin || PRIMARY_DISPATCH_ORIGIN,
+    allows_furniture_small_consolidation: Boolean(
+      r.allows_furniture_small_consolidation ?? r.allow_small_with_furniture
+    ),
+    estimated_delivery_days: r.estimated_delivery_days ?? r.estimated_delivery_info ?? null,
+    updated_by_name: r.updated_by_name || r.updated_by_email || r.updated_by || 'Administrator',
+  };
 }
 
 /**
- * Synchronize state with the shared Vite middleware endpoint `/__dovi_delivery_db__`
- * so changes in Admin Portal (port 5174) are immediately visible in Buyer Frontend (port 5173)
- * and vice versa.
+ * Synchronize delivery routes, rate history, and order shipments directly from backend API.
  */
 export async function syncDeliveryStoreFromServer(): Promise<DeliveryStoreState> {
-  if (typeof window === 'undefined' || typeof fetch === 'undefined') {
-    return getLocalDeliveryStore();
-  }
-  let serverData: Partial<DeliveryStoreState> | null = await fetchSharedDbOnce();
+  try {
+    const [routesRes, historyRes, shipmentsRes] = await Promise.all([
+      apiClient.get('/api/v1/delivery/routes/'),
+      apiClient.get('/api/v1/delivery/rate-history/').catch(() => ({ data: [] })),
+      apiClient.get('/api/v1/delivery/shipments/').catch(() => ({ data: [] })),
+    ]);
 
-  if (!serverData || !Array.isArray(serverData.routes) || serverData.routes.length === 0) {
-    try {
-      const resStatic = await fetch('/delivery_store.json', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-      const cTypeStatic = resStatic.headers.get('content-type') || '';
-      if (resStatic.ok && cTypeStatic.includes('application/json')) {
-        serverData = (await resStatic.json()) as Partial<DeliveryStoreState>;
+    const rawRoutes = Array.isArray(routesRes.data) ? routesRes.data : routesRes.data?.results || [];
+    const routes: DeliveryRoute[] = rawRoutes.map(mapBackendRoute);
+
+    const rawHistory = Array.isArray(historyRes.data) ? historyRes.data : historyRes.data?.results || [];
+    const history: DeliveryRateChangeRecord[] = rawHistory;
+
+    const rawShipments = Array.isArray(shipmentsRes.data) ? shipmentsRes.data : shipmentsRes.data?.results || [];
+    const shipmentsMap: Record<string, OrderShipment[]> = {};
+    for (const s of rawShipments) {
+      if (!s) continue;
+      if (s.order_id) {
+        shipmentsMap[String(s.order_id)] = shipmentsMap[String(s.order_id)] || [];
+        shipmentsMap[String(s.order_id)].push(s);
       }
-    } catch {
-      // Non-fatal
-    }
-  }
-
-  const local = getLocalDeliveryStore();
-  const destKey = (r: DeliveryRoute) => `${canonicalStateKey(r.destination_state)}|${canonicalCityKey(r.destination_city)}`;
-  const mergedMap = new Map<string, DeliveryRoute>();
-
-  // 1. Seed routes as baseline
-  for (const r of DEFAULT_SEED_ROUTES) {
-    if (r && r.destination_state) mergedMap.set(destKey(r), r);
-  }
-  // 2. Local routes
-  for (const r of local.routes || []) {
-    if (r && r.destination_state) mergedMap.set(destKey(r), r);
-  }
-  // 3. Server routes (override if newer or present)
-  const serverRoutes = Array.isArray(serverData?.routes) ? serverData.routes : [];
-  for (const r of serverRoutes) {
-    if (r && r.destination_state) {
-      const key = destKey(r);
-      const existing = mergedMap.get(key);
-      if (!existing || new Date(r.updated_at).getTime() >= new Date(existing.updated_at).getTime()) {
-        mergedMap.set(key, r);
+      if (s.order_reference) {
+        shipmentsMap[String(s.order_reference)] = shipmentsMap[String(s.order_reference)] || [];
+        if (!shipmentsMap[String(s.order_reference)].some((x) => x.id === s.id)) {
+          shipmentsMap[String(s.order_reference)].push(s);
+        }
       }
     }
+
+    memoryStore.routes = routes;
+    memoryStore.rate_history = history;
+    memoryStore.order_shipments = shipmentsMap;
+
+    return {
+      routes,
+      rate_history: history,
+      product_delivery_attributes: memoryStore.product_delivery_attributes,
+      order_shipments: shipmentsMap,
+    };
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-  const mergedRoutes = Array.from(mergedMap.values());
-  if (local.routes.length > serverRoutes.length) {
-    void pushDeliveryStoreToServer({ routes: mergedRoutes });
-  }
-
-  // Merge rate history by ID
-  const historyMap = new Map<string, DeliveryRateChangeRecord>();
-  for (const h of local.rate_history || []) historyMap.set(h.id, h);
-  for (const h of serverData?.rate_history || []) historyMap.set(h.id, h);
-  const mergedHistory = Array.from(historyMap.values()).sort(
-    (a, b) => new Date(b.changed_at).getTime() - new Date(a.changed_at).getTime()
-  );
-
-  // Merge product delivery attributes
-  const mergedProductAttrs: Record<string, ProductDeliveryAttributes> = {
-    ...local.product_delivery_attributes,
-    ...(serverData?.product_delivery_attributes || {}),
-  };
-
-  // Merge order shipments
-  const mergedShipments: Record<string, OrderShipment[]> = {
-    ...local.order_shipments,
-    ...(serverData?.order_shipments || {}),
-  };
-
-  writeLocal(STORAGE_KEYS.ROUTES, mergedRoutes);
-  writeLocal(STORAGE_KEYS.RATE_HISTORY, mergedHistory);
-  writeLocal(STORAGE_KEYS.PRODUCT_ATTRS, mergedProductAttrs);
-  writeLocal(STORAGE_KEYS.ORDER_SHIPMENTS, mergedShipments);
-
-  return {
-    routes: mergedRoutes,
-    rate_history: mergedHistory,
-    product_delivery_attributes: mergedProductAttrs,
-    order_shipments: mergedShipments,
-  };
 }
 
-export async function pushDeliveryStoreToServer(partial?: Partial<DeliveryStoreState>): Promise<boolean> {
-  const current = getLocalDeliveryStore();
-  const payload: DeliveryStoreState = {
-    routes: partial?.routes ?? current.routes,
-    rate_history: partial?.rate_history ?? current.rate_history,
-    product_delivery_attributes: partial?.product_delivery_attributes ?? current.product_delivery_attributes,
-    order_shipments: partial?.order_shipments ?? current.order_shipments,
-  };
-  if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-    try {
-      const res = await fetch('/__dovi_delivery_db__', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+export async function pushDeliveryStoreToServer(_partial?: Partial<DeliveryStoreState>): Promise<boolean> {
+  return true;
 }
 
 export function getLocalDeliveryStore(): DeliveryStoreState {
-  const localRoutes = readLocal<DeliveryRoute[]>(STORAGE_KEYS.ROUTES, []);
   return {
-    routes: localRoutes && localRoutes.length > 0 ? localRoutes : DEFAULT_SEED_ROUTES,
-    rate_history: readLocal<DeliveryRateChangeRecord[]>(STORAGE_KEYS.RATE_HISTORY, []),
-    product_delivery_attributes: readLocal<Record<string, ProductDeliveryAttributes>>(STORAGE_KEYS.PRODUCT_ATTRS, {}),
-    order_shipments: readLocal<Record<string, OrderShipment[]>>(STORAGE_KEYS.ORDER_SHIPMENTS, {}),
+    routes: memoryStore.routes,
+    rate_history: memoryStore.rate_history,
+    product_delivery_attributes: memoryStore.product_delivery_attributes,
+    order_shipments: memoryStore.order_shipments,
   };
 }
 
@@ -1256,8 +481,7 @@ function normalizeRateValue(val: number | string | null | undefined): number | n
 }
 
 export function listDeliveryRoutes(includeInactive = true): DeliveryRoute[] {
-  const localRoutes = readLocal<DeliveryRoute[]>(STORAGE_KEYS.ROUTES, DEFAULT_SEED_ROUTES);
-  const baseRoutes = (localRoutes && localRoutes.length > 0) ? localRoutes : DEFAULT_SEED_ROUTES;
+  const baseRoutes = memoryStore.routes || [];
   const filtered = includeInactive ? baseRoutes : baseRoutes.filter((r) => r.is_active);
   return [...filtered].sort((a, b) => {
     const stateCmp = a.destination_state.localeCompare(b.destination_state);
@@ -1560,91 +784,31 @@ export function listRateChangeHistory(routeId?: string): DeliveryRateChangeRecor
 
 export async function createDeliveryRoute(input: CreateOrUpdateRouteInput, actor: AdminActor): Promise<DeliveryRoute> {
   assertAuthorizedAdmin(actor);
-
-  const destinationState = resolveCanonicalStateName(input.destination_state) || (input.destination_state || '').trim();
-  const destinationCity = (input.destination_city || '').trim();
-  const dispatchOrigin = (input.dispatch_origin || PRIMARY_DISPATCH_ORIGIN).trim();
-
-  if (!destinationState || !destinationCity) {
-    throw new Error('Destination state and city are required to create a delivery route.');
+  try {
+    const { data } = await apiClient.post('/api/v1/delivery/routes/', {
+      origin: (input.dispatch_origin || PRIMARY_DISPATCH_ORIGIN).trim(),
+      destination_state: resolveCanonicalStateName(input.destination_state) || (input.destination_state || '').trim(),
+      destination_city: (input.destination_city || '').trim(),
+      small_parcel_rate: normalizeRateValue(input.small_parcel_rate),
+      heavy_parcel_rate: normalizeRateValue(input.heavy_parcel_rate),
+      furniture_bulky_rate: normalizeRateValue(input.furniture_bulky_rate),
+      combined_furniture_rate: normalizeRateValue(input.combined_furniture_rate),
+      special_handling_surcharge: normalizeRateValue(input.special_handling_surcharge),
+      allow_small_with_furniture: Boolean(input.allows_furniture_small_consolidation),
+      max_furniture_items_consolidated: input.max_furniture_items_consolidated ?? 2,
+      max_small_parcel_weight_kg: input.max_small_parcel_weight_kg ?? 15,
+      max_heavy_parcel_weight_kg: input.max_heavy_parcel_weight_kg ?? 80,
+      special_delivery_requirements: input.special_delivery_requirements?.trim() || '',
+      estimated_delivery_info: input.estimated_delivery_days?.trim() || '2-4 business days',
+      is_active: input.is_active !== undefined ? Boolean(input.is_active) : true,
+      reason: input.reason || 'Initial route rate configuration',
+    });
+    const mapped = mapBackendRoute(data);
+    await syncDeliveryStoreFromServer();
+    return mapped;
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  const routes = readLocal<DeliveryRoute[]>(STORAGE_KEYS.ROUTES, []);
-  const duplicate = routes.find(
-    (r) =>
-      normalizeLocationName(r.dispatch_origin) === normalizeLocationName(dispatchOrigin) &&
-      canonicalStateKey(r.destination_state) === canonicalStateKey(destinationState) &&
-      canonicalCityKey(r.destination_city) === canonicalCityKey(destinationCity)
-  );
-  if (duplicate) {
-    throw new Error(
-      `A delivery route from ${dispatchOrigin} to ${destinationCity}, ${destinationState} already exists. Please edit the existing route.`
-    );
-  }
-
-  const now = new Date().toISOString();
-  const newRoute: DeliveryRoute = {
-    id: `route_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    dispatch_origin: dispatchOrigin,
-    destination_state: destinationState,
-    destination_city: destinationCity,
-    small_parcel_rate: normalizeRateValue(input.small_parcel_rate),
-    heavy_parcel_rate: normalizeRateValue(input.heavy_parcel_rate),
-    furniture_bulky_rate: normalizeRateValue(input.furniture_bulky_rate),
-    combined_furniture_rate: normalizeRateValue(input.combined_furniture_rate),
-    special_handling_surcharge: normalizeRateValue(input.special_handling_surcharge),
-    allows_furniture_small_consolidation: Boolean(input.allows_furniture_small_consolidation),
-    max_furniture_items_consolidated:
-      input.max_furniture_items_consolidated != null ? Number(input.max_furniture_items_consolidated) : 2,
-    max_small_parcel_weight_kg:
-      input.max_small_parcel_weight_kg != null ? Number(input.max_small_parcel_weight_kg) : 15,
-    max_heavy_parcel_weight_kg:
-      input.max_heavy_parcel_weight_kg != null ? Number(input.max_heavy_parcel_weight_kg) : 80,
-    special_delivery_requirements: input.special_delivery_requirements?.trim() || null,
-    estimated_delivery_days: input.estimated_delivery_days?.trim() || '2-4 business days',
-    is_active: input.is_active !== undefined ? Boolean(input.is_active) : true,
-    created_at: now,
-    updated_at: now,
-    updated_by_id: actor.id || null,
-    updated_by_email: actor.email,
-    updated_by_name: actor.name || actor.email,
-  };
-
-  const history = readLocal<DeliveryRateChangeRecord[]>(STORAGE_KEYS.RATE_HISTORY, []);
-  const rateFields: Array<{ key: keyof DeliveryRoute; label: string }> = [
-    { key: 'small_parcel_rate', label: 'Small Parcel' },
-    { key: 'heavy_parcel_rate', label: 'Heavy Parcel' },
-    { key: 'furniture_bulky_rate', label: 'Furniture / Bulky Item' },
-    { key: 'combined_furniture_rate', label: 'Combined Furniture' },
-    { key: 'special_handling_surcharge', label: 'Special Handling Surcharge' },
-  ];
-
-  for (const field of rateFields) {
-    const val = newRoute[field.key] as number | null;
-    if (val !== null) {
-      history.unshift({
-        id: `rate_hist_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        route_id: newRoute.id,
-        dispatch_origin: newRoute.dispatch_origin,
-        destination: `${newRoute.destination_city}, ${newRoute.destination_state}`,
-        delivery_classification: field.label,
-        previous_rate: null,
-        new_rate: val,
-        changed_by_id: actor.id || null,
-        changed_by_email: actor.email,
-        changed_by_name: actor.name || actor.email,
-        reason: input.reason || 'Initial route rate configuration',
-        changed_at: now,
-      });
-    }
-  }
-
-  routes.push(newRoute);
-  writeLocal(STORAGE_KEYS.ROUTES, routes);
-  writeLocal(STORAGE_KEYS.RATE_HISTORY, history);
-  await pushDeliveryStoreToServer({ routes, rate_history: history });
-
-  return newRoute;
 }
 
 export async function updateDeliveryRoute(
@@ -1653,142 +817,41 @@ export async function updateDeliveryRoute(
   actor: AdminActor
 ): Promise<DeliveryRoute> {
   assertAuthorizedAdmin(actor);
-
-  const routes = readLocal<DeliveryRoute[]>(STORAGE_KEYS.ROUTES, []);
-  const idx = routes.findIndex((r) => r.id === routeId);
-  if (idx === -1) {
-    throw new Error(`Delivery route ${routeId} not found.`);
+  try {
+    const { data } = await apiClient.patch(`/api/v1/delivery/routes/${encodeURIComponent(routeId)}/`, {
+      ...(updates.dispatch_origin !== undefined ? { origin: updates.dispatch_origin.trim() } : {}),
+      ...(updates.destination_state !== undefined ? { destination_state: updates.destination_state.trim() } : {}),
+      ...(updates.destination_city !== undefined ? { destination_city: updates.destination_city.trim() } : {}),
+      ...(updates.small_parcel_rate !== undefined ? { small_parcel_rate: normalizeRateValue(updates.small_parcel_rate) } : {}),
+      ...(updates.heavy_parcel_rate !== undefined ? { heavy_parcel_rate: normalizeRateValue(updates.heavy_parcel_rate) } : {}),
+      ...(updates.furniture_bulky_rate !== undefined ? { furniture_bulky_rate: normalizeRateValue(updates.furniture_bulky_rate) } : {}),
+      ...(updates.combined_furniture_rate !== undefined ? { combined_furniture_rate: normalizeRateValue(updates.combined_furniture_rate) } : {}),
+      ...(updates.special_handling_surcharge !== undefined ? { special_handling_surcharge: normalizeRateValue(updates.special_handling_surcharge) } : {}),
+      ...(updates.allows_furniture_small_consolidation !== undefined ? { allow_small_with_furniture: Boolean(updates.allows_furniture_small_consolidation) } : {}),
+      ...(updates.max_furniture_items_consolidated !== undefined ? { max_furniture_items_consolidated: Number(updates.max_furniture_items_consolidated) } : {}),
+      ...(updates.max_small_parcel_weight_kg !== undefined ? { max_small_parcel_weight_kg: Number(updates.max_small_parcel_weight_kg) } : {}),
+      ...(updates.max_heavy_parcel_weight_kg !== undefined ? { max_heavy_parcel_weight_kg: Number(updates.max_heavy_parcel_weight_kg) } : {}),
+      ...(updates.special_delivery_requirements !== undefined ? { special_delivery_requirements: updates.special_delivery_requirements?.trim() || '' } : {}),
+      ...(updates.estimated_delivery_days !== undefined ? { estimated_delivery_info: updates.estimated_delivery_days?.trim() || '' } : {}),
+      ...(updates.is_active !== undefined ? { is_active: Boolean(updates.is_active) } : {}),
+      reason: updates.reason || 'Transport rate updated by administrator',
+    });
+    const mapped = mapBackendRoute(data);
+    await syncDeliveryStoreFromServer();
+    return mapped;
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  const existing = routes[idx];
-  const now = new Date().toISOString();
-
-  const updated: DeliveryRoute = {
-    ...existing,
-    dispatch_origin:
-      updates.dispatch_origin !== undefined ? updates.dispatch_origin.trim() : existing.dispatch_origin,
-    destination_state:
-      updates.destination_state !== undefined ? updates.destination_state.trim() : existing.destination_state,
-    destination_city:
-      updates.destination_city !== undefined ? updates.destination_city.trim() : existing.destination_city,
-    small_parcel_rate:
-      updates.small_parcel_rate !== undefined
-        ? normalizeRateValue(updates.small_parcel_rate)
-        : existing.small_parcel_rate,
-    heavy_parcel_rate:
-      updates.heavy_parcel_rate !== undefined
-        ? normalizeRateValue(updates.heavy_parcel_rate)
-        : existing.heavy_parcel_rate,
-    furniture_bulky_rate:
-      updates.furniture_bulky_rate !== undefined
-        ? normalizeRateValue(updates.furniture_bulky_rate)
-        : existing.furniture_bulky_rate,
-    combined_furniture_rate:
-      updates.combined_furniture_rate !== undefined
-        ? normalizeRateValue(updates.combined_furniture_rate)
-        : existing.combined_furniture_rate,
-    special_handling_surcharge:
-      updates.special_handling_surcharge !== undefined
-        ? normalizeRateValue(updates.special_handling_surcharge)
-        : existing.special_handling_surcharge,
-    allows_furniture_small_consolidation:
-      updates.allows_furniture_small_consolidation !== undefined
-        ? Boolean(updates.allows_furniture_small_consolidation)
-        : existing.allows_furniture_small_consolidation,
-    max_furniture_items_consolidated:
-      updates.max_furniture_items_consolidated !== undefined
-        ? Number(updates.max_furniture_items_consolidated)
-        : existing.max_furniture_items_consolidated,
-    max_small_parcel_weight_kg:
-      updates.max_small_parcel_weight_kg !== undefined
-        ? Number(updates.max_small_parcel_weight_kg)
-        : existing.max_small_parcel_weight_kg,
-    max_heavy_parcel_weight_kg:
-      updates.max_heavy_parcel_weight_kg !== undefined
-        ? Number(updates.max_heavy_parcel_weight_kg)
-        : existing.max_heavy_parcel_weight_kg,
-    special_delivery_requirements:
-      updates.special_delivery_requirements !== undefined
-        ? updates.special_delivery_requirements?.trim() || null
-        : existing.special_delivery_requirements,
-    estimated_delivery_days:
-      updates.estimated_delivery_days !== undefined
-        ? updates.estimated_delivery_days?.trim() || null
-        : existing.estimated_delivery_days,
-    is_active: updates.is_active !== undefined ? Boolean(updates.is_active) : existing.is_active,
-    updated_at: now,
-    updated_by_id: actor.id || null,
-    updated_by_email: actor.email,
-    updated_by_name: actor.name || actor.email,
-  };
-
-  // Record audit history for any rate changes (Test H)
-  const history = readLocal<DeliveryRateChangeRecord[]>(STORAGE_KEYS.RATE_HISTORY, []);
-  const rateComparisons: Array<{
-    prev: number | null;
-    next: number | null;
-    classification: string;
-  }> = [
-    {
-      prev: existing.small_parcel_rate,
-      next: updated.small_parcel_rate,
-      classification: 'Small Parcel',
-    },
-    {
-      prev: existing.heavy_parcel_rate,
-      next: updated.heavy_parcel_rate,
-      classification: 'Heavy Parcel',
-    },
-    {
-      prev: existing.furniture_bulky_rate,
-      next: updated.furniture_bulky_rate,
-      classification: 'Furniture / Bulky Item',
-    },
-    {
-      prev: existing.combined_furniture_rate,
-      next: updated.combined_furniture_rate,
-      classification: 'Combined Furniture',
-    },
-    {
-      prev: existing.special_handling_surcharge,
-      next: updated.special_handling_surcharge,
-      classification: 'Special Handling Surcharge',
-    },
-  ];
-
-  for (const cmp of rateComparisons) {
-    if (cmp.prev !== cmp.next) {
-      history.unshift({
-        id: `rate_hist_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        route_id: updated.id,
-        dispatch_origin: updated.dispatch_origin,
-        destination: `${updated.destination_city}, ${updated.destination_state}`,
-        delivery_classification: cmp.classification,
-        previous_rate: cmp.prev,
-        new_rate: cmp.next,
-        changed_by_id: actor.id || null,
-        changed_by_email: actor.email,
-        changed_by_name: actor.name || actor.email,
-        reason: updates.reason || 'Transport rate updated by administrator',
-        changed_at: now,
-      });
-    }
-  }
-
-  routes[idx] = updated;
-  writeLocal(STORAGE_KEYS.ROUTES, routes);
-  writeLocal(STORAGE_KEYS.RATE_HISTORY, history);
-  await pushDeliveryStoreToServer({ routes, rate_history: history });
-
-  return updated;
 }
 
 export async function deleteDeliveryRoute(routeId: string, actor: AdminActor): Promise<void> {
   assertAuthorizedAdmin(actor);
-  const routes = readLocal<DeliveryRoute[]>(STORAGE_KEYS.ROUTES, []);
-  const filtered = routes.filter((r) => r.id !== routeId);
-  writeLocal(STORAGE_KEYS.ROUTES, filtered);
-  await pushDeliveryStoreToServer({ routes: filtered });
+  try {
+    await apiClient.delete(`/api/v1/delivery/routes/${encodeURIComponent(routeId)}/`);
+    await syncDeliveryStoreFromServer();
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
 }
 
 // ----------------------------------------------------------
@@ -2355,13 +1418,23 @@ export function saveOrderShipments(
   orderReference: string,
   shipments: OrderShipment[]
 ): void {
-  const map = readLocal<Record<string, OrderShipment[]>>(STORAGE_KEYS.ORDER_SHIPMENTS, {});
-  map[String(orderId)] = shipments;
+  memoryStore.order_shipments[String(orderId)] = shipments;
   if (orderReference) {
-    map[String(orderReference)] = shipments;
+    memoryStore.order_shipments[String(orderReference)] = shipments;
   }
-  writeLocal(STORAGE_KEYS.ORDER_SHIPMENTS, map);
-  void pushDeliveryStoreToServer({ order_shipments: map });
+  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  for (const s of shipments) {
+    if (s.id && uuidRe.test(s.id)) {
+      void apiClient.patch(`/api/v1/delivery/shipments/${encodeURIComponent(s.id)}/`, {
+        status: s.status,
+        delivery_fee: s.delivery_fee,
+        requires_manual_quote: s.requires_manual_quote,
+        manual_quote_reason: s.manual_quote_reason || '',
+        transport_arrangement: s.transport_arrangement || '',
+        delivery_notes: s.delivery_notes || '',
+      }).catch(() => {});
+    }
+  }
 }
 
 export function updateShipmentItemHubStatus(

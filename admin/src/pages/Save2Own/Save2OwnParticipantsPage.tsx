@@ -251,18 +251,21 @@ export default function Save2OwnParticipantsPage() {
           >
             ⚙️ Configure Unlock Fee
           </button>
-          <a
-            href={adminApi.exportSave2OwnParticipantsCsvUrl({
-              q: searchTerm || undefined,
-              status: statusFilter || undefined,
-              identity_locked: lockFilter || undefined,
-            })}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={() =>
+              adminApi
+                .downloadSave2OwnCsv('participants', {
+                  q: searchTerm || undefined,
+                  status: statusFilter || undefined,
+                  identity_locked: lockFilter || undefined,
+                })
+                .catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))
+            }
             style={btnSecondaryStyles}
           >
             📥 Export CSV
-          </a>
+          </button>
         </div>
       </div>
 

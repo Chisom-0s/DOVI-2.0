@@ -10,16 +10,13 @@ import type {
   OrderShipment,
   ShipmentFulfillmentStatus,
 } from '@/types';
-import { getPaymentByOrderRef } from '@/services/orderPaymentSync';
 import {
   syncDeliveryStoreFromServer,
   getOrderShipments,
-  getAllStoredOrderShipments,
   saveOrderShipments,
   updateShipmentStatus,
   ACTIVE_FULFILLMENT_STATUSES,
   confirmManualDeliveryQuote,
-    deriveOverallOrderStatus,
   SHIPMENT_STATUS_LABELS,
   SHIPMENT_STATUS_ORDER,
   PARCEL_CLASSIFICATION_LABELS,
@@ -103,24 +100,16 @@ export default function OrdersPage() {
       });
 
       const backendResults: any[] = res.results ? [...res.results] : [];
-      const allShipmentMap = getAllStoredOrderShipments();
-
-      // Enrich backend orders with shipment info and also surface any manual-quote / local orders
-      const seenKeys = new Set<string>();
-      const enrichedBackend = backendResults.map((ord: any) => {
+      const combined = backendResults.map((ord: any) => {
         const ref = ord.reference_code || ord.reference || ord.id;
-        seenKeys.add(String(ord.id));
-        seenKeys.add(String(ref));
         const shipments = getOrderShipments(ord.id, ref);
         if (shipments.length > 0) {
-          const overallStatus = deriveOverallOrderStatus(shipments);
           const anyPendingQuote = shipments.some(
             (s) => s.requires_manual_quote && s.manual_quote_status === 'PENDING_ADMIN_QUOTE'
           );
           const confirmedFee = shipments.reduce((sum, s) => sum + (s.delivery_fee ?? 0), 0);
           return {
             ...ord,
-            status: anyPendingQuote ? 'AWAITING_DELIVERY_CONFIRMATION' : overallStatus || ord.status,
             shipment_count: shipments.length,
             requires_manual_quote: anyPendingQuote,
             delivery_fee: anyPendingQuote ? ord.delivery_fee : String(confirmedFee),
@@ -128,82 +117,6 @@ export default function OrdersPage() {
         }
         return ord;
       });
-
-      // Synthesize orders from shared shipment store that are not yet in backendResults
-      const localOrders: any[] = [];
-      for (const [key, shipments] of Object.entries(allShipmentMap)) {
-        if (!Array.isArray(shipments) || shipments.length === 0) continue;
-        const first = shipments[0];
-        const ordId = first.order_id || key;
-        const ordRef = first.order_reference || key;
-        if (seenKeys.has(ordId) || seenKeys.has(ordRef)) continue;
-        seenKeys.add(ordId);
-        seenKeys.add(ordRef);
-
-        const allItems = shipments.flatMap((s) => s.items || []);
-        const subtotalNum = allItems.reduce(
-          (sum, item) => sum + (Number(item.unit_price) || 0) * (Number(item.quantity) || 1),
-          0
-        );
-        const anyPendingQuote = shipments.some(
-          (s) => s.requires_manual_quote && s.manual_quote_status === 'PENDING_ADMIN_QUOTE'
-        );
-        const totalFee = shipments.reduce((sum, s) => sum + (s.delivery_fee ?? 0), 0);
-        const overallStatus = anyPendingQuote
-          ? 'AWAITING_DELIVERY_CONFIRMATION'
-          : deriveOverallOrderStatus(shipments);
-
-        localOrders.push({
-          id: ordId,
-          reference: ordRef,
-          reference_code: ordRef,
-          status: overallStatus,
-          item_count: allItems.reduce((sum, item) => sum + (item.quantity || 1), 0),
-          items: allItems.map((it) => ({
-            id: it.id,
-            product_id: it.product_id,
-            product_name: it.product_name,
-            variant_name: it.variant_name,
-            quantity: it.quantity,
-            unit_price: String(it.unit_price),
-            line_total: String((Number(it.unit_price) || 0) * (Number(it.quantity) || 1)),
-            product: {
-              id: it.product_id,
-              name: it.product_name,
-              primary_image_url: it.image_url,
-            },
-          })),
-          subtotal: String(subtotalNum),
-          delivery_fee: anyPendingQuote ? '0' : String(totalFee),
-          total: String(subtotalNum + totalFee),
-          total_amount: String(subtotalNum + totalFee),
-          shipping_address_line_1: first.destination_address,
-          shipping_city: first.destination_city,
-          shipping_state: first.destination_state,
-          shipping_country: 'Nigeria',
-          buyer_email: first.recipient_name ? `${first.recipient_name} (${first.recipient_phone || ''})` : 'Customer',
-          shipment_count: shipments.length,
-          requires_manual_quote: anyPendingQuote,
-          created_at: first.created_at || new Date().toISOString(),
-        });
-      }
-
-      let combined = [...localOrders, ...enrichedBackend];
-      if (statusFilter) {
-        combined = combined.filter((o) => o.status === statusFilter);
-      }
-      if (searchTerm.trim()) {
-        const q = searchTerm.trim().toLowerCase();
-        combined = combined.filter(
-          (o) =>
-            String(o.reference_code || o.reference || o.id)
-              .toLowerCase()
-              .includes(q) ||
-            String(o.buyer_email || '')
-              .toLowerCase()
-              .includes(q)
-        );
-      }
 
       setOrders(combined);
       setTotalPages(Math.ceil((res.count || combined.length) / 20) || 1);
@@ -304,8 +217,7 @@ export default function OrdersPage() {
       let paymentEvidence =
         (detail as any)?.payment_evidence ||
         summary.payment_evidence ||
-        getPaymentByOrderRef(targetRef) ||
-        getPaymentByOrderRef(orderId);
+        null;
 
       if (!paymentEvidence || !paymentEvidence.sender_bank || !paymentEvidence.payment_proof_url) {
         try {
@@ -867,11 +779,7 @@ export default function OrdersPage() {
             {/* SECTION A: PAYMENT INFORMATION                               */}
             {/* ============================================================ */}
             {(() => {
-              const targetRef = (selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id;
-              const payment =
-                (selectedOrder as any).payment_evidence ||
-                getPaymentByOrderRef(targetRef) ||
-                getPaymentByOrderRef(selectedOrder.id);
+              const payment = (selectedOrder as any).payment_evidence || null;
               const senderBank = payment?.sender_bank || (selectedOrder as any).sender_bank || 'Not provided';
               const senderAccountName = payment?.sender_account_name || (selectedOrder as any).sender_account_name || 'Not provided';
               const transactionRef = payment?.transaction_reference || (selectedOrder as any).transaction_reference || 'N/A';

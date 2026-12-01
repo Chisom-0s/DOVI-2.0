@@ -135,13 +135,11 @@ export default function UsersPage() {
       setUsers(res.results || []);
       setTotalDbCount(typeof res.count === 'number' ? res.count : (res.results?.length || 0));
       setTotalPages(Math.ceil((res.count || res.results?.length || 1) / 20) || 1);
-      try {
-        const stored = localStorage.getItem('dovi_admin_users_db');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) setDbUsers(parsed);
-        }
-      } catch {}
+      adminApi.listAllUsers()
+        .then((allUsers) => {
+          if (Array.isArray(allUsers)) setDbUsers(allUsers);
+        })
+        .catch(() => {});
     } catch (err: any) {
       setError(err);
       toast.error('Failed to load user list.');

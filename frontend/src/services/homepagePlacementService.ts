@@ -5,6 +5,8 @@
 // Save2Own Promo CTA, and Custom Merchandising Sections.
 // ============================================================
 
+import apiClient from '@/api/client';
+
 export interface FlashSaleConfig {
   flash_price: number | null;
   original_price: number | null;
@@ -1604,6 +1606,20 @@ export async function syncHomepagePlacementsFromServer(): Promise<Record<string,
   if (typeof window === 'undefined' || typeof fetch === 'undefined') {
     return readLocal<Record<string, ProductHomepagePlacement>>(STORAGE_KEYS.PLACEMENTS, DEFAULT_SEEDED_PLACEMENTS);
   }
+  try {
+    const { data } = await apiClient.get('/api/v1/admin/homepage/placements/');
+    const serverPlacements = data?.placements;
+    if (serverPlacements && typeof serverPlacements === 'object') {
+      writeLocal(STORAGE_KEYS.PLACEMENTS, serverPlacements);
+    }
+    const serverSections = data?.sections;
+    if (Array.isArray(serverSections) && serverSections.length > 0) {
+      writeLocal(STORAGE_KEYS.SECTIONS, serverSections);
+    }
+    if (serverPlacements && typeof serverPlacements === 'object') {
+      return serverPlacements;
+    }
+  } catch {}
   try {
     const res = await fetch('/__dovi_delivery_db__', {
       method: 'GET',

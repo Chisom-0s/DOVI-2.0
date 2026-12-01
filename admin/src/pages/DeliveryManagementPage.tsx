@@ -131,8 +131,8 @@ export const DeliveryManagementPage: React.FC = () => {
   const loadProductsCatalog = useCallback(async () => {
     setLoadingProducts(true);
     try {
-      const res = await adminApi.listProducts({ page: 1 });
-      setProducts(res.results || []);
+      const items = await adminApi.listAllProducts();
+      setProducts(items || []);
     } catch {
       // Ignore error
     } finally {
@@ -291,19 +291,21 @@ export const DeliveryManagementPage: React.FC = () => {
     setSavingProductAttr(true);
     try {
       const savedAttrs = saveProductDeliveryAttributes(editingProduct.id, productAttrForm, adminActor);
-
-      try {
-        const fullProd = await adminApi.getProduct(editingProduct.id);
-        const updatedDescription = serializeProductDescriptionWithDelivery(
-          fullProd?.description || editingProduct.description || editingProduct.name,
-          savedAttrs
-        );
-        await adminApi.updateProduct(editingProduct.id, {
-          description: updatedDescription,
-        });
-      } catch {
-        // Synced via shared store if remote PATCH fails
-      }
+      const fullProd = await adminApi.getProduct(editingProduct.id);
+      const updatedDescription = serializeProductDescriptionWithDelivery(
+        fullProd?.description || editingProduct.description || editingProduct.name,
+        savedAttrs
+      );
+      await adminApi.updateProduct(editingProduct.id, {
+        description: updatedDescription,
+        delivery_classification: savedAttrs.delivery_classification,
+        weight_kg: savedAttrs.weight_kg,
+        dimensions_cm: savedAttrs.dimensions_cm,
+        requires_special_handling: savedAttrs.requires_special_handling,
+        can_consolidate_with_furniture: savedAttrs.can_consolidate_with_furniture,
+        max_items_per_shipment: savedAttrs.max_items_per_shipment ?? undefined,
+        delivery_notes: savedAttrs.delivery_notes,
+      });
 
       toast.success(
         `Saved parcel classification (${PARCEL_CLASSIFICATION_LABELS[savedAttrs.delivery_classification]}) for "${editingProduct.name}".`

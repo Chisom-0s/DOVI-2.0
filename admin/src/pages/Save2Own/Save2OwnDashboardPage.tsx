@@ -262,57 +262,53 @@ export default function Save2OwnDashboardPage() {
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
-              <a
-                href={adminApi.exportSave2OwnGoalsCsvUrl()}
-                target="_blank"
-                rel="noreferrer"
-                style={exportBtnStyles}
+              <button
+                type="button"
+                onClick={() => adminApi.downloadSave2OwnCsv('goals').catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))}
+                style={{ ...exportBtnStyles, cursor: 'pointer', width: '100%' }}
               >
                 <span>🎯</span>
                 <div style={{ textAlign: 'left' }}>
                   <div style={{ fontWeight: 700, color: '#111827' }}>Export All Goals CSV</div>
                   <div style={{ fontSize: '11px', color: '#6b7280' }}>Balances, progress &amp; products</div>
                 </div>
-              </a>
+              </button>
 
-              <a
-                href={adminApi.exportSave2OwnContributionsCsvUrl()}
-                target="_blank"
-                rel="noreferrer"
-                style={exportBtnStyles}
+              <button
+                type="button"
+                onClick={() => adminApi.downloadSave2OwnCsv('contributions').catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))}
+                style={{ ...exportBtnStyles, cursor: 'pointer', width: '100%' }}
               >
                 <span>🏦</span>
                 <div style={{ textAlign: 'left' }}>
                   <div style={{ fontWeight: 700, color: '#111827' }}>Export Contributions CSV</div>
                   <div style={{ fontSize: '11px', color: '#6b7280' }}>Transfer refs, banks &amp; snapshots</div>
                 </div>
-              </a>
+              </button>
 
-              <a
-                href={adminApi.exportSave2OwnRefundsCsvUrl()}
-                target="_blank"
-                rel="noreferrer"
-                style={exportBtnStyles}
+              <button
+                type="button"
+                onClick={() => adminApi.downloadSave2OwnCsv('refunds').catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))}
+                style={{ ...exportBtnStyles, cursor: 'pointer', width: '100%' }}
               >
                 <span>💸</span>
                 <div style={{ textAlign: 'left' }}>
                   <div style={{ fontWeight: 700, color: '#111827' }}>Export Refunds CSV</div>
                   <div style={{ fontSize: '11px', color: '#6b7280' }}>Payouts, refs &amp; accounts</div>
                 </div>
-              </a>
+              </button>
 
-              <a
-                href={adminApi.exportSave2OwnParticipantsCsvUrl()}
-                target="_blank"
-                rel="noreferrer"
-                style={exportBtnStyles}
+              <button
+                type="button"
+                onClick={() => adminApi.downloadSave2OwnCsv('participants').catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))}
+                style={{ ...exportBtnStyles, cursor: 'pointer', width: '100%' }}
               >
                 <span>👥</span>
                 <div style={{ textAlign: 'left' }}>
                   <div style={{ fontWeight: 700, color: '#111827' }}>Export Participants CSV</div>
                   <div style={{ fontSize: '11px', color: '#6b7280' }}>Identity ledger &amp; unlock history</div>
                 </div>
-              </a>
+              </button>
             </div>
           </div>
         </>

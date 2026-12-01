@@ -1,4 +1,4 @@
-import apiClient from '@/api/client';
+import apiClient, { normalizeApiError } from '@/api/client';
 import type {
   Category,
   Subcategory,
@@ -6,11 +6,6 @@ import type {
   ProductSummary,
   ProductCategoryAssignment,
 } from '@/types';
-import { fetchSharedDbOnce } from './sharedDbSync';
-
-// ============================================================================
-// DOVI OFFICIAL 12 MAIN CATEGORIES & 74 INITIAL SUBCATEGORIES (SECTIONS 3 & 5)
-// ============================================================================
 
 export interface MainCategorySeed {
   id: string;
@@ -27,201 +22,7 @@ export interface MainCategorySeed {
   }>;
 }
 
-export const OFFICIAL_12_CATEGORIES_SEED: MainCategorySeed[] = [
-  {
-    id: 'cat-fashion-clothing',
-    name: 'Fashion & Clothing',
-    slug: 'fashion-clothing',
-    icon: '👗',
-    description: "Men's, women's, and traditional apparel, shirts, trousers, dresses, and everyday fashion.",
-    display_order: 1,
-    subcategories: [
-      { id: 'sub-mens-clothing', name: "Men's Clothing", slug: 'mens-clothing', display_order: 1 },
-      { id: 'sub-womens-clothing', name: "Women's Clothing", slug: 'womens-clothing', display_order: 2 },
-      { id: 'sub-shirts-tops', name: 'Shirts & Tops', slug: 'shirts-tops', display_order: 3 },
-      { id: 'sub-trousers-jeans', name: 'Trousers & Jeans', slug: 'trousers-jeans', display_order: 4 },
-      { id: 'sub-dresses', name: 'Dresses', slug: 'dresses', display_order: 5 },
-      { id: 'sub-skirts', name: 'Skirts', slug: 'skirts', display_order: 6 },
-      { id: 'sub-underwear-sleepwear', name: 'Underwear & Sleepwear', slug: 'underwear-sleepwear', display_order: 7 },
-      { id: 'sub-traditional-wear', name: 'Traditional Wear', slug: 'traditional-wear', display_order: 8 },
-    ],
-  },
-  {
-    id: 'cat-shoes-footwear',
-    name: 'Shoes & Footwear',
-    slug: 'shoes-footwear',
-    icon: '👟',
-    description: 'Sneakers, sandals, slippers, formal shoes, heels, and boots for every occasion.',
-    display_order: 2,
-    subcategories: [
-      { id: 'sub-sneakers', name: 'Sneakers', slug: 'sneakers', display_order: 1 },
-      { id: 'sub-sandals', name: 'Sandals', slug: 'sandals', display_order: 2 },
-      { id: 'sub-slippers', name: 'Slippers', slug: 'slippers', display_order: 3 },
-      { id: 'sub-formal-shoes', name: 'Formal Shoes', slug: 'formal-shoes', display_order: 4 },
-      { id: 'sub-heels', name: 'Heels', slug: 'heels', display_order: 5 },
-      { id: 'sub-boots', name: 'Boots', slug: 'boots', display_order: 6 },
-    ],
-  },
-  {
-    id: 'cat-beauty-personal-care',
-    name: 'Beauty & Personal Care',
-    slug: 'beauty-personal-care',
-    icon: '💄',
-    description: 'Skincare, makeup, haircare, perfumes, body care, and personal hygiene essentials.',
-    display_order: 3,
-    subcategories: [
-      { id: 'sub-skincare', name: 'Skincare', slug: 'skincare', display_order: 1 },
-      { id: 'sub-makeup', name: 'Makeup', slug: 'makeup', display_order: 2 },
-      { id: 'sub-haircare', name: 'Haircare', slug: 'haircare', display_order: 3 },
-      { id: 'sub-perfumes-fragrances', name: 'Perfumes & Fragrances', slug: 'perfumes-fragrances', display_order: 4 },
-      { id: 'sub-body-care', name: 'Body Care', slug: 'body-care', display_order: 5 },
-      { id: 'sub-personal-hygiene', name: 'Personal Hygiene', slug: 'personal-hygiene', display_order: 6 },
-    ],
-  },
-  {
-    id: 'cat-phones-electronics',
-    name: 'Phones & Electronics',
-    slug: 'phones-electronics',
-    icon: '📱',
-    description: 'Smartphones, laptops, tablets, headphones, chargers, and electronic accessories.',
-    display_order: 4,
-    subcategories: [
-      { id: 'sub-smartphones', name: 'Smartphones', slug: 'smartphones', display_order: 1 },
-      { id: 'sub-laptops', name: 'Laptops', slug: 'laptops', display_order: 2 },
-      { id: 'sub-tablets', name: 'Tablets', slug: 'tablets', display_order: 3 },
-      { id: 'sub-headphones-audio', name: 'Headphones & Audio', slug: 'headphones-audio', display_order: 4 },
-      { id: 'sub-chargers-cables', name: 'Chargers & Cables', slug: 'chargers-cables', display_order: 5 },
-      { id: 'sub-phone-accessories', name: 'Phone Accessories', slug: 'phone-accessories', display_order: 6 },
-      { id: 'sub-electronics-accessories', name: 'Electronics Accessories', slug: 'electronics-accessories', display_order: 7 },
-    ],
-  },
-  {
-    id: 'cat-home-kitchen',
-    name: 'Home & Kitchen',
-    slug: 'home-kitchen',
-    icon: '🍳',
-    description: 'Kitchen utensils, cookware, home appliances, cleaning supplies, and storage.',
-    display_order: 5,
-    subcategories: [
-      { id: 'sub-kitchen-utensils', name: 'Kitchen Utensils', slug: 'kitchen-utensils', display_order: 1 },
-      { id: 'sub-cookware', name: 'Cookware', slug: 'cookware', display_order: 2 },
-      { id: 'sub-home-appliances', name: 'Home Appliances', slug: 'home-appliances', display_order: 3 },
-      { id: 'sub-cleaning-supplies', name: 'Cleaning Supplies', slug: 'cleaning-supplies', display_order: 4 },
-      { id: 'sub-storage-organization', name: 'Storage & Organization', slug: 'storage-organization', display_order: 5 },
-      { id: 'sub-home-essentials', name: 'Home Essentials', slug: 'home-essentials', display_order: 6 },
-    ],
-  },
-  {
-    id: 'cat-furniture-home-decor',
-    name: 'Furniture & Home Decor',
-    slug: 'furniture-home-decor',
-    icon: '🛋️',
-    description: 'Chairs, tables, beds, sofas, shelves, lighting, and interior home decorations.',
-    display_order: 6,
-    subcategories: [
-      { id: 'sub-chairs', name: 'Chairs', slug: 'chairs', display_order: 1 },
-      { id: 'sub-tables', name: 'Tables', slug: 'tables', display_order: 2 },
-      { id: 'sub-beds', name: 'Beds', slug: 'beds', display_order: 3 },
-      { id: 'sub-sofas', name: 'Sofas', slug: 'sofas', display_order: 4 },
-      { id: 'sub-shelves-storage', name: 'Shelves & Storage', slug: 'shelves-storage', display_order: 5 },
-      { id: 'sub-home-decorations', name: 'Home Decorations', slug: 'home-decorations', display_order: 6 },
-      { id: 'sub-lighting', name: 'Lighting', slug: 'lighting', display_order: 7 },
-    ],
-  },
-  {
-    id: 'cat-watches-accessories',
-    name: 'Watches & Accessories',
-    slug: 'watches-accessories',
-    icon: '⌚',
-    description: 'Wristwatches, jewelry, sunglasses, belts, wallets, and fashion accessories.',
-    display_order: 7,
-    subcategories: [
-      { id: 'sub-wristwatches', name: 'Wristwatches', slug: 'wristwatches', display_order: 1 },
-      { id: 'sub-jewelry', name: 'Jewelry', slug: 'jewelry', display_order: 2 },
-      { id: 'sub-sunglasses', name: 'Sunglasses', slug: 'sunglasses', display_order: 3 },
-      { id: 'sub-belts', name: 'Belts', slug: 'belts', display_order: 4 },
-      { id: 'sub-wallets', name: 'Wallets', slug: 'wallets', display_order: 5 },
-      { id: 'sub-fashion-accessories', name: 'Fashion Accessories', slug: 'fashion-accessories', display_order: 6 },
-    ],
-  },
-  {
-    id: 'cat-sports-fitness',
-    name: 'Sports & Fitness',
-    slug: 'sports-fitness',
-    icon: '🏋️',
-    description: 'Sportswear, gym equipment, fitness accessories, sports shoes, and outdoor gear.',
-    display_order: 8,
-    subcategories: [
-      { id: 'sub-sportswear', name: 'Sportswear', slug: 'sportswear', display_order: 1 },
-      { id: 'sub-gym-equipment', name: 'Gym Equipment', slug: 'gym-equipment', display_order: 2 },
-      { id: 'sub-fitness-accessories', name: 'Fitness Accessories', slug: 'fitness-accessories', display_order: 3 },
-      { id: 'sub-sports-shoes', name: 'Sports Shoes', slug: 'sports-shoes', display_order: 4 },
-      { id: 'sub-outdoor-equipment', name: 'Outdoor Equipment', slug: 'outdoor-equipment', display_order: 5 },
-    ],
-  },
-  {
-    id: 'cat-automotive-motor',
-    name: 'Automotive & Motor Accessories',
-    slug: 'automotive-motor-accessories',
-    icon: '🛞',
-    description: 'Car accessories, motorcycle accessories, spare parts, maintenance gear, and helmets.',
-    display_order: 9,
-    subcategories: [
-      { id: 'sub-car-accessories', name: 'Car Accessories', slug: 'car-accessories', display_order: 1 },
-      { id: 'sub-motorcycle-accessories', name: 'Motorcycle Accessories', slug: 'motorcycle-accessories', display_order: 2 },
-      { id: 'sub-motor-spare-parts', name: 'Motor Spare Parts', slug: 'motor-spare-parts', display_order: 3 },
-      { id: 'sub-vehicle-maintenance-accessories', name: 'Vehicle Maintenance Accessories', slug: 'vehicle-maintenance-accessories', display_order: 4 },
-      { id: 'sub-helmets-safety-gear', name: 'Helmets & Safety Gear', slug: 'helmets-safety-gear', display_order: 5 },
-    ],
-  },
-  {
-    id: 'cat-books-stationery',
-    name: 'Books & Stationery',
-    slug: 'books-stationery',
-    icon: '📚',
-    description: 'Books, notebooks, pens, writing materials, school supplies, and office stationery.',
-    display_order: 10,
-    subcategories: [
-      { id: 'sub-books', name: 'Books', slug: 'books', display_order: 1 },
-      { id: 'sub-notebooks', name: 'Notebooks', slug: 'notebooks', display_order: 2 },
-      { id: 'sub-pens-writing-materials', name: 'Pens & Writing Materials', slug: 'pens-writing-materials', display_order: 3 },
-      { id: 'sub-school-supplies', name: 'School Supplies', slug: 'school-supplies', display_order: 4 },
-      { id: 'sub-office-supplies', name: 'Office Supplies', slug: 'office-supplies', display_order: 5 },
-    ],
-  },
-  {
-    id: 'cat-baby-kids',
-    name: 'Baby & Kids',
-    slug: 'baby-kids',
-    icon: '🧸',
-    description: 'Baby clothing, kids clothing, toys, baby care, feeding accessories, and essentials.',
-    display_order: 11,
-    subcategories: [
-      { id: 'sub-baby-clothing', name: 'Baby Clothing', slug: 'baby-clothing', display_order: 1 },
-      { id: 'sub-kids-clothing', name: 'Kids Clothing', slug: 'kids-clothing', display_order: 2 },
-      { id: 'sub-toys', name: 'Toys', slug: 'toys', display_order: 3 },
-      { id: 'sub-baby-care', name: 'Baby Care', slug: 'baby-care', display_order: 4 },
-      { id: 'sub-feeding-accessories', name: 'Feeding Accessories', slug: 'feeding-accessories', display_order: 5 },
-      { id: 'sub-kids-accessories', name: 'Kids Accessories', slug: 'kids-accessories', display_order: 6 },
-    ],
-  },
-  {
-    id: 'cat-travel-bags',
-    name: 'Travel & Bags',
-    slug: 'travel-bags',
-    icon: '🧳',
-    description: 'Backpacks, travel bags, luggage, handbags, school bags, and travel accessories.',
-    display_order: 12,
-    subcategories: [
-      { id: 'sub-backpacks', name: 'Backpacks', slug: 'backpacks', display_order: 1 },
-      { id: 'sub-travel-bags', name: 'Travel Bags', slug: 'travel-bags-sub', display_order: 2 },
-      { id: 'sub-luggage', name: 'Luggage', slug: 'luggage', display_order: 3 },
-      { id: 'sub-handbags', name: 'Handbags', slug: 'handbags', display_order: 4 },
-      { id: 'sub-school-bags', name: 'School Bags', slug: 'school-bags', display_order: 5 },
-      { id: 'sub-travel-accessories', name: 'Travel Accessories', slug: 'travel-accessories', display_order: 6 },
-    ],
-  },
-];
+export const OFFICIAL_12_CATEGORIES_SEED: MainCategorySeed[] = [];
 
 // Legacy category slug/name/ID -> New Main Category & optional default Subcategory mapping
 export const LEGACY_CATEGORY_MAP: Record<
@@ -322,20 +123,20 @@ export interface DatabaseCategoryRecord {
   subcategories?: any[];
 }
 
-const STORAGE_KEYS = {
-  CATEGORIES: 'dovi_categories_v2_store',
-  PRODUCT_CATEGORY_ASSIGNMENTS: 'dovi_product_category_assignments_v2',
-  BACKEND_DATABASE_CATEGORIES: 'dovi_backend_database_categories_v1',
+const memoryCategoryStore = {
+  tree: [] as Category[],
+  assignments: {} as Record<string, ProductCategoryAssignment>,
+  backendCategories: [] as DatabaseCategoryRecord[],
 };
 
 export function setCachedBackendCategories(backendList: DatabaseCategoryRecord[]): void {
-  if (Array.isArray(backendList) && backendList.length > 0) {
-    writeLocal(STORAGE_KEYS.BACKEND_DATABASE_CATEGORIES, backendList);
+  if (Array.isArray(backendList)) {
+    memoryCategoryStore.backendCategories = backendList;
   }
 }
 
 export function getCachedBackendCategories(): DatabaseCategoryRecord[] {
-  return readLocal<DatabaseCategoryRecord[]>(STORAGE_KEYS.BACKEND_DATABASE_CATEGORIES, []);
+  return memoryCategoryStore.backendCategories;
 }
 
 /**
@@ -440,162 +241,107 @@ export function slugifyCategoryName(name: string): string {
     .replace(/(^-|-$)/g, '');
 }
 
-function buildSeedCategoryTree(): Category[] {
-  const now = '2026-01-01T00:00:00.000Z';
-  return OFFICIAL_12_CATEGORIES_SEED.map((main) => {
-    const children: Category[] = main.subcategories.map((sub) => ({
-      id: sub.id,
-      name: sub.name,
-      slug: sub.slug,
-      description: null,
-      icon: null,
-      icon_url: null,
-      parent: main.id,
-      display_order: sub.display_order,
-      is_active: true,
-      children: [],
-      product_count: 0,
-      updated_at: now,
-    }));
-
-    const subcategories: Subcategory[] = children.map((c) => ({
-      id: c.id,
-      name: c.name,
-      slug: c.slug,
-      parent_id: main.id,
-      parent_name: main.name,
-      parent_slug: main.slug,
-      description: c.description || null,
-      display_order: c.display_order || 1,
-      is_active: c.is_active !== false,
-      product_count: 0,
-      updated_at: now,
-    }));
-
-    return {
-      id: main.id,
-      name: main.name,
-      slug: main.slug,
-      description: main.description,
-      icon: main.icon,
-      icon_url: null,
-      parent: null,
-      display_order: main.display_order,
-      is_active: true,
-      children,
-      subcategories,
-      subcategory_count: children.length,
-      product_count: 0,
-      updated_at: now,
-    };
-  });
-}
-
 function readLocal<T>(key: string, fallback: T): T {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const raw = window.localStorage.getItem(key);
-      if (raw) {
-        return JSON.parse(raw) as T;
-      }
-    }
-  } catch {}
-  return fallback;
+  if (key.includes('assignments')) return (memoryCategoryStore.assignments as unknown as T) ?? fallback;
+  if (key.includes('database')) return (memoryCategoryStore.backendCategories as unknown as T) ?? fallback;
+  return (memoryCategoryStore.tree as unknown as T) ?? fallback;
 }
 
 function writeLocal<T>(key: string, value: T): void {
+  if (key.includes('assignments')) {
+    memoryCategoryStore.assignments = value as unknown as Record<string, ProductCategoryAssignment>;
+  } else if (key.includes('database')) {
+    memoryCategoryStore.backendCategories = value as unknown as DatabaseCategoryRecord[];
+  } else {
+    memoryCategoryStore.tree = value as unknown as Category[];
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dovi-categories-updated'));
+  }
+}
+
+const STORAGE_KEYS = {
+  CATEGORIES: 'dovi_categories_v2_store',
+  PRODUCT_CATEGORY_ASSIGNMENTS: 'dovi_product_category_assignments_v2',
+  BACKEND_DATABASE_CATEGORIES: 'dovi_backend_database_categories_v1',
+};
+
+function mapBackendCategoryTree(rawList: any[]): Category[] {
+  const flat: DatabaseCategoryRecord[] = [];
+  const mains: Category[] = (rawList || [])
+    .filter((c) => c && !c.parent)
+    .map((c, idx) => {
+      flat.push({ id: String(c.id), name: c.name, slug: c.slug, description: c.description, parent: null, subcategories: c.subcategories });
+      const rawSubs: any[] = Array.isArray(c.subcategories) ? c.subcategories : [];
+      const children: Category[] = rawSubs.map((s, sIdx) => {
+        flat.push({ id: String(s.id), name: s.name, slug: s.slug, description: s.description, parent: String(c.id) });
+        return {
+          id: String(s.id),
+          uuid: String(s.id),
+          database_id: String(s.id),
+          name: s.name,
+          slug: s.slug,
+          description: s.description ?? null,
+          icon: s.icon || null,
+          icon_url: s.icon_url || s.icon || null,
+          parent: String(c.id),
+          display_order: s.display_order ?? sIdx + 1,
+          is_active: s.is_active !== false,
+          children: [],
+          product_count: Number(s.product_count ?? 0),
+        };
+      });
+      const subcategories: Subcategory[] = children.map((ch) => ({
+        id: ch.id,
+        name: ch.name,
+        slug: ch.slug,
+        parent_id: String(c.id),
+        parent_name: c.name,
+        parent_slug: c.slug,
+        description: ch.description ?? null,
+        display_order: ch.display_order ?? 1,
+        is_active: ch.is_active !== false,
+        product_count: ch.product_count ?? 0,
+      }));
+      return {
+        id: String(c.id),
+        uuid: String(c.id),
+        database_id: String(c.id),
+        name: c.name,
+        slug: c.slug,
+        description: c.description ?? null,
+        icon: c.icon || null,
+        icon_url: c.icon_url || c.icon || null,
+        parent: null,
+        display_order: c.display_order ?? idx + 1,
+        is_active: c.is_active !== false,
+        children,
+        subcategories,
+        subcategory_count: children.length,
+        product_count: Number(c.product_count ?? 0),
+      };
+    });
+  setCachedBackendCategories(flat);
+  return mains;
+}
+
+export async function syncCategoriesFromServer(): Promise<Category[]> {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(key, JSON.stringify(value));
+    const { data } = await apiClient.get('/api/v1/categories/');
+    const rawList = Array.isArray(data) ? data : data?.results || [];
+    const mapped = normalizeCategoryTree(mapBackendCategoryTree(rawList));
+    memoryCategoryStore.tree = mapped;
+    if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('dovi-categories-updated'));
     }
-  } catch {}
-}
-
-async function pushCategoryStoreToServer(payload: {
-  categories?: Category[];
-  productCategoryAssignments?: Record<string, ProductCategoryAssignment>;
-}): Promise<void> {
-  try {
-    if (typeof fetch !== 'undefined') {
-      await fetch('/__dovi_delivery_db__', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-    }
-  } catch {}
-}
-
-export async function syncCategoriesFromServer(): Promise<void> {
-  try {
-    // 1. Fetch live backend categories from DRF endpoint
-    try {
-      const { data: backendCats } = await apiClient.get('/api/v1/categories/');
-      if (Array.isArray(backendCats) && backendCats.length > 0) {
-        setCachedBackendCategories(backendCats);
-
-        // Map backend UUIDs onto local category tree
-        const localTree = ensureCategoriesInitialized();
-        let changed = false;
-        backendCats.forEach((bCat: any) => {
-          if (!bCat || !bCat.id) return;
-          const match = localTree.find(
-            (c) =>
-              c.slug.toLowerCase() === (bCat.slug || '').toLowerCase() ||
-              c.name.trim().toLowerCase() === (bCat.name || '').trim().toLowerCase() ||
-              c.id.toLowerCase() === (bCat.slug || '').toLowerCase()
-          );
-          if (match && (!match.uuid || match.uuid !== bCat.id)) {
-            match.uuid = bCat.id;
-            match.database_id = bCat.id;
-            changed = true;
-          }
-        });
-        if (changed) {
-          writeLocal(STORAGE_KEYS.CATEGORIES, localTree);
-        }
-      }
-    } catch (apiErr) {
-      console.warn('Backend categories sync via API failed:', apiErr);
-    }
-
-    const data = await fetchSharedDbOnce();
-    if (!data) return;
-    if (Array.isArray(data?.categories) && data.categories.length > 0) {
-      writeLocal(STORAGE_KEYS.CATEGORIES, data.categories);
-    }
-    if (data?.productCategoryAssignments && typeof data.productCategoryAssignments === 'object') {
-      const current = readLocal<Record<string, ProductCategoryAssignment>>(
-        STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS,
-        {}
-      );
-      writeLocal(STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS, {
-        ...current,
-        ...data.productCategoryAssignments,
-      });
-    }
-  } catch {}
-}
-
-/**
- * Ensures the 12 official main categories and their subcategories are initialized in storage.
- * Preserves any admin customizations (added/edited/reordered/deactivated subcategories).
- */
-export function ensureCategoriesInitialized(): Category[] {
-  const existing = readLocal<Category[] | null>(STORAGE_KEYS.CATEGORIES, null);
-  if (existing && Array.isArray(existing) && existing.length >= 12) {
-    // Verify it contains the official 12 structure
-    const hasOfficial = existing.some((c) => c.slug === 'fashion-clothing' || c.id === 'cat-fashion-clothing');
-    if (hasOfficial) {
-      return normalizeCategoryTree(existing);
-    }
+    return mapped;
+  } catch (err) {
+    throw normalizeApiError(err);
   }
+}
 
-  const seeded = buildSeedCategoryTree();
-  writeLocal(STORAGE_KEYS.CATEGORIES, seeded);
-  void pushCategoryStoreToServer({ categories: seeded });
-  return seeded;
+export function ensureCategoriesInitialized(): Category[] {
+  return normalizeCategoryTree(memoryCategoryStore.tree);
 }
 
 function normalizeCategoryTree(rawTree: Category[]): Category[] {
@@ -1055,9 +801,9 @@ export function resolveProductCategoryAndSubcategory(
     const fallbackMain = ensureCategoriesInitialized()[0];
     return {
       product_id: 'unknown',
-      category_id: fallbackMain.id,
-      category_name: fallbackMain.name,
-      category_slug: fallbackMain.slug,
+      category_id: fallbackMain?.id || '',
+      category_name: fallbackMain?.name || '',
+      category_slug: fallbackMain?.slug || '',
       subcategory_id: null,
       subcategory_name: null,
       subcategory_slug: null,
@@ -1210,12 +956,12 @@ export function resolveProductCategoryAndSubcategory(
   }
 
   // 5. Unmappable legacy product -> Preserve record intact and flag `needs_category_review: true` (Section 3 & 10)
-  const fallbackMain = findMainCategory('cat-phones-electronics') || ensureCategoriesInitialized()[0];
+  const fallbackMain = findMainCategory('phones-electronics') || ensureCategoriesInitialized()[0];
   return {
     product_id: productId,
-    category_id: fallbackMain.id,
-    category_name: fallbackMain.name,
-    category_slug: fallbackMain.slug,
+    category_id: fallbackMain?.id || String(rawCategoryKey || ''),
+    category_name: fallbackMain?.name || String(rawCategoryKey || 'Uncategorized'),
+    category_slug: fallbackMain?.slug || '',
     subcategory_id: null,
     subcategory_name: null,
     subcategory_slug: null,
@@ -1322,7 +1068,7 @@ export function validateProductCategorySelection(params: {
   return { mainCategory, subcategory };
 }
 
-export function saveProductCategoryAssignment(
+export async function saveProductCategoryAssignment(
   productId: string,
   params: {
     categoryIdOrSlug: string;
@@ -1332,7 +1078,7 @@ export function saveProductCategoryAssignment(
     previousSubcategoryId?: string | null;
   },
   actor?: CategoryAdminActor
-): ProductCategoryAssignment {
+): Promise<ProductCategoryAssignment> {
   if (actor) {
     assertAuthorizedCategoryAdmin(actor);
   }
@@ -1345,7 +1091,7 @@ export function saveProductCategoryAssignment(
 
   const record: ProductCategoryAssignment = {
     product_id: String(productId),
-    category_id: mainCategory.id,
+    category_id: mainCategory.uuid || mainCategory.id,
     category_name: mainCategory.name,
     category_slug: mainCategory.slug,
     subcategory_id: subcategory?.id || null,
@@ -1356,9 +1102,17 @@ export function saveProductCategoryAssignment(
     updated_at: new Date().toISOString(),
   };
 
+  try {
+    await apiClient.patch(`/api/v1/products/${encodeURIComponent(String(productId))}/`, {
+      category: mainCategory.uuid || mainCategory.id,
+      subcategory: subcategory?.id || null,
+    });
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
+
   map[String(productId)] = record;
   writeLocal(STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS, map);
-  void pushCategoryStoreToServer({ productCategoryAssignments: map });
   return record;
 }
 
@@ -1435,10 +1189,10 @@ export function doesProductMatchCategoryFilter(
 }
 
 // ============================================================================
-// ADMIN CATEGORY & SUBCATEGORY MANAGEMENT OPERATIONS (SECTIONS 4, 9, 10)
+// ADMIN CATEGORY & SUBCATEGORY MANAGEMENT OPERATIONS (BACKEND API)
 // ============================================================================
 
-export function updateMainCategory(
+export async function updateMainCategory(
   categoryId: string,
   updates: {
     name?: string;
@@ -1450,85 +1204,46 @@ export function updateMainCategory(
     is_active?: boolean;
   },
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category {
+): Promise<Category> {
   assertAuthorizedCategoryAdmin(actor);
+  try {
+    const payload: Record<string, any> = {};
+    if (updates.name !== undefined) payload.name = updates.name.trim();
+    if (updates.slug !== undefined) payload.slug = slugifyCategoryName(updates.slug);
+    if (updates.description !== undefined) payload.description = updates.description || '';
+    if (updates.icon !== undefined) payload.icon = updates.icon || '';
+    if (updates.icon_url !== undefined && updates.icon === undefined) payload.icon = updates.icon_url || '';
+    if (updates.display_order !== undefined) payload.display_order = Number(updates.display_order);
+    if (updates.is_active !== undefined) payload.is_active = Boolean(updates.is_active);
 
-  const tree = ensureCategoriesInitialized();
-  const idx = tree.findIndex((c) => c.id === categoryId || c.slug === categoryId);
-  if (idx === -1) {
-    throw new Error(`Main category "${categoryId}" not found.`);
+    await apiClient.patch(`/api/v1/categories/${encodeURIComponent(categoryId)}/`, payload);
+    const updatedTree = await syncCategoriesFromServer();
+    const matched = updatedTree.find((c) => c.id === categoryId || c.slug === payload.slug);
+    if (!matched) throw new Error(`Updated category ${categoryId} could not be reloaded.`);
+    return matched;
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  const current = tree[idx];
-  const nextName = updates.name !== undefined ? updates.name.trim() : current.name;
-  if (!nextName) {
-    throw new Error('Category name cannot be empty.');
-  }
-
-  // Prevent duplicate main category names (case-insensitive)
-  const duplicateName = tree.find(
-    (c, i) => i !== idx && c.name.trim().toLowerCase() === nextName.toLowerCase()
-  );
-  if (duplicateName) {
-    throw new Error(`A main category named "${nextName}" already exists.`);
-  }
-
-  const nextSlug = updates.slug !== undefined ? slugifyCategoryName(updates.slug) : current.slug;
-  if (!nextSlug) {
-    throw new Error('Category slug cannot be empty.');
-  }
-
-  const updated: Category = {
-    ...current,
-    name: nextName,
-    slug: nextSlug,
-    description: updates.description !== undefined ? updates.description : current.description,
-    icon: updates.icon !== undefined ? updates.icon : current.icon,
-    icon_url: updates.icon_url !== undefined ? updates.icon_url : current.icon_url,
-    display_order:
-      updates.display_order !== undefined ? Number(updates.display_order) : current.display_order,
-    is_active: updates.is_active !== undefined ? Boolean(updates.is_active) : current.is_active,
-    updated_at: new Date().toISOString(),
-  };
-
-  tree[idx] = updated;
-  const normalized = normalizeCategoryTree(tree);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized.find((c) => c.id === current.id)!;
 }
 
-export function moveMainCategoryOrder(
+export async function moveMainCategoryOrder(
   categoryId: string,
   direction: 'UP' | 'DOWN',
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category[] {
+): Promise<Category[]> {
   assertAuthorizedCategoryAdmin(actor);
   const tree = ensureCategoriesInitialized();
   const idx = tree.findIndex((c) => c.id === categoryId);
   if (idx === -1) return tree;
-
   const swapIdx = direction === 'UP' ? idx - 1 : idx + 1;
   if (swapIdx < 0 || swapIdx >= tree.length) return tree;
-
-  const reordered = [...tree];
-  const temp = reordered[idx];
-  reordered[idx] = reordered[swapIdx];
-  reordered[swapIdx] = temp;
-
-  const withUpdatedOrders = reordered.map((c, i) => ({
-    ...c,
-    display_order: i + 1,
-    updated_at: new Date().toISOString(),
-  }));
-
-  const normalized = normalizeCategoryTree(withUpdatedOrders);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized;
+  const ids = tree.map((c) => c.id);
+  const [moved] = ids.splice(idx, 1);
+  ids.splice(swapIdx, 0, moved);
+  return reorderMainCategories(ids, actor);
 }
 
-export function createSubcategory(
+export async function createSubcategory(
   input: {
     parent_id?: string;
     parent_category_id?: string;
@@ -1539,91 +1254,42 @@ export function createSubcategory(
     display_order?: number;
   },
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Subcategory {
+): Promise<Subcategory> {
   assertAuthorizedCategoryAdmin(actor);
-
-  const parentIdKey = (input.parent_id || input.parent_category_id || '').trim();
-  if (!parentIdKey) {
-    throw new Error('Parent main category is required when creating a subcategory.');
-  }
-
-  const tree = ensureCategoriesInitialized();
-  const parentIdx = tree.findIndex(
-    (c) => c.id === parentIdKey || c.slug === parentIdKey
-  );
-  if (parentIdx === -1) {
-    throw new Error(
-      `Invalid parent category "${parentIdKey}". A subcategory must belong to one of the 12 main categories.`
-    );
-  }
-
-  const parentCat = tree[parentIdx];
+  const parentId = (input.parent_id || input.parent_category_id || '').trim();
+  if (!parentId) throw new Error('Parent main category is required when creating a subcategory.');
   const trimmedName = (input.name || '').trim();
-  if (!trimmedName) {
-    throw new Error('Subcategory name is required.');
+  if (!trimmedName) throw new Error('Subcategory name is required.');
+
+  try {
+    const { data } = await apiClient.post('/api/v1/categories/', {
+      name: trimmedName,
+      slug: input.slug ? slugifyCategoryName(input.slug) : undefined,
+      parent: parentId,
+      description: input.description || '',
+      is_active: input.is_active !== false,
+      display_order: input.display_order !== undefined ? Number(input.display_order) : 1,
+    });
+    await syncCategoriesFromServer();
+    const match = findSubcategory(data.id, parentId);
+    return match ? match.subcategory : {
+      id: data.id,
+      name: data.name,
+      slug: data.slug,
+      parent_id: parentId,
+      parent_name: '',
+      parent_slug: '',
+      description: data.description || null,
+      display_order: data.display_order || 1,
+      is_active: data.is_active !== false,
+      product_count: 0,
+    };
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  // Prevent duplicate subcategory names under the same main category (Section 10)
-  const existingChildren = parentCat.children || [];
-  const duplicateUnderSameParent = existingChildren.find(
-    (sub) => sub.name.trim().toLowerCase() === trimmedName.toLowerCase()
-  );
-  if (duplicateUnderSameParent) {
-    throw new Error(
-      `Subcategory "${trimmedName}" already exists under "${parentCat.name}". Duplicate subcategory names under the same category are not allowed.`
-    );
-  }
-
-  let baseSlug = input.slug ? slugifyCategoryName(input.slug) : slugifyCategoryName(trimmedName);
-  if (!baseSlug) baseSlug = `sub-${Date.now()}`;
-
-  // Ensure slug is globally unique across categories & subcategories
-  const allSlugs = new Set<string>();
-  tree.forEach((c) => {
-    allSlugs.add(c.slug.toLowerCase());
-    (c.children || []).forEach((s) => allSlugs.add(s.slug.toLowerCase()));
-  });
-  let uniqueSlug = baseSlug;
-  if (allSlugs.has(uniqueSlug.toLowerCase())) {
-    uniqueSlug = `${slugifyCategoryName(parentCat.slug)}-${baseSlug}`;
-  }
-
-  const nextOrder =
-    input.display_order !== undefined
-      ? Number(input.display_order)
-      : existingChildren.length + 1;
-
-  const now = new Date().toISOString();
-  const newSubNode: Category = {
-    id: `sub-${uniqueSlug}-${Date.now().toString(36).slice(-4)}`,
-    name: trimmedName,
-    slug: uniqueSlug,
-    description: input.description ?? null,
-    icon: null,
-    icon_url: null,
-    parent: parentCat.id,
-    display_order: nextOrder,
-    is_active: input.is_active !== false,
-    children: [],
-    product_count: 0,
-    updated_at: now,
-  };
-
-  tree[parentIdx] = {
-    ...parentCat,
-    children: [...existingChildren, newSubNode],
-    updated_at: now,
-  };
-
-  const normalized = normalizeCategoryTree(tree);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-
-  const created = findSubcategory(newSubNode.id, parentCat.id);
-  return created!.subcategory;
 }
 
-export function updateSubcategory(
+export async function updateSubcategory(
   subcategoryId: string,
   updates: {
     name?: string;
@@ -1635,220 +1301,72 @@ export function updateSubcategory(
     display_order?: number;
   },
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Subcategory {
+): Promise<Subcategory> {
   assertAuthorizedCategoryAdmin(actor);
+  try {
+    const payload: Record<string, any> = {};
+    if (updates.name !== undefined) payload.name = updates.name.trim();
+    if (updates.slug !== undefined) payload.slug = slugifyCategoryName(updates.slug);
+    const nextParent = updates.parent_id || updates.parent_category_id;
+    if (nextParent) payload.parent = nextParent;
+    if (updates.description !== undefined) payload.description = updates.description || '';
+    if (updates.is_active !== undefined) payload.is_active = Boolean(updates.is_active);
+    if (updates.display_order !== undefined) payload.display_order = Number(updates.display_order);
 
-  const tree = ensureCategoriesInitialized();
-  let sourceParentIdx = -1;
-  let sourceSubIdx = -1;
-
-  for (let i = 0; i < tree.length; i++) {
-    const children = tree[i].children || [];
-    const sIdx = children.findIndex((s) => s.id === subcategoryId || s.slug === subcategoryId);
-    if (sIdx !== -1) {
-      sourceParentIdx = i;
-      sourceSubIdx = sIdx;
-      break;
-    }
-  }
-
-  if (sourceParentIdx === -1 || sourceSubIdx === -1) {
-    throw new Error(`Subcategory "${subcategoryId}" not found.`);
-  }
-
-  const currentSub = tree[sourceParentIdx].children[sourceSubIdx];
-  const targetParentKey = updates.parent_id || updates.parent_category_id;
-  const targetParentId = targetParentKey ? targetParentKey.trim() : tree[sourceParentIdx].id;
-  const targetParentIdx = tree.findIndex(
-    (c) => c.id === targetParentId || c.slug === targetParentId
-  );
-
-  if (targetParentIdx === -1) {
-    throw new Error(
-      `Invalid parent category "${targetParentId}". A subcategory must belong to one of the 12 main categories.`
-    );
-  }
-
-  const targetParent = tree[targetParentIdx];
-  const nextName = updates.name !== undefined ? updates.name.trim() : currentSub.name;
-  if (!nextName) {
-    throw new Error('Subcategory name cannot be empty.');
-  }
-
-  // Check duplicate subcategory name in target parent category
-  const targetChildren = targetParent.children || [];
-  const duplicate = targetChildren.find(
-    (s) => s.id !== currentSub.id && s.name.trim().toLowerCase() === nextName.toLowerCase()
-  );
-  if (duplicate) {
-    throw new Error(
-      `Subcategory "${nextName}" already exists under "${targetParent.name}".`
-    );
-  }
-
-  const nextSlug = updates.slug !== undefined ? slugifyCategoryName(updates.slug) : currentSub.slug;
-  const now = new Date().toISOString();
-
-  const updatedNode: Category = {
-    ...currentSub,
-    name: nextName,
-    slug: nextSlug || currentSub.slug,
-    description: updates.description !== undefined ? updates.description : currentSub.description,
-    parent: targetParent.id,
-    is_active: updates.is_active !== undefined ? Boolean(updates.is_active) : currentSub.is_active,
-    display_order:
-      updates.display_order !== undefined
-        ? Number(updates.display_order)
-        : targetParentIdx !== sourceParentIdx
-        ? targetChildren.length + 1
-        : currentSub.display_order,
-    updated_at: now,
-  };
-
-  if (targetParentIdx === sourceParentIdx) {
-    const nextChildren = [...tree[sourceParentIdx].children];
-    nextChildren[sourceSubIdx] = updatedNode;
-    tree[sourceParentIdx] = {
-      ...tree[sourceParentIdx],
-      children: nextChildren,
-      updated_at: now,
+    const { data } = await apiClient.patch(`/api/v1/categories/${encodeURIComponent(subcategoryId)}/`, payload);
+    await syncCategoriesFromServer();
+    const match = findSubcategory(data.id);
+    if (match) return match.subcategory;
+    return {
+      id: data.id,
+      name: data.name,
+      slug: data.slug,
+      parent_id: data.parent || '',
+      parent_name: '',
+      parent_slug: '',
+      description: data.description || null,
+      display_order: data.display_order || 1,
+      is_active: data.is_active !== false,
+      product_count: data.product_count || 0,
     };
-  } else {
-    // Reparenting subcategory to a different main category
-    const remainingSource = tree[sourceParentIdx].children
-      .filter((s) => s.id !== currentSub.id)
-      .map((s, idx) => ({ ...s, display_order: idx + 1 }));
-
-    tree[sourceParentIdx] = {
-      ...tree[sourceParentIdx],
-      children: remainingSource,
-      updated_at: now,
-    };
-
-    tree[targetParentIdx] = {
-      ...targetParent,
-      children: [...targetChildren, updatedNode],
-      updated_at: now,
-    };
-
-    // Update any product assignments linked to this subcategory so their parent category stays in sync
-    const assignments = readLocal<Record<string, ProductCategoryAssignment>>(
-      STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS,
-      {}
-    );
-    let assignmentsChanged = false;
-    for (const [prodId, assign] of Object.entries(assignments)) {
-      if (assign.subcategory_id === currentSub.id) {
-        assignments[prodId] = {
-          ...assign,
-          category_id: targetParent.id,
-          category_name: targetParent.name,
-          category_slug: targetParent.slug,
-          subcategory_name: updatedNode.name,
-          subcategory_slug: updatedNode.slug,
-          updated_at: now,
-        };
-        assignmentsChanged = true;
-      }
-    }
-    if (assignmentsChanged) {
-      writeLocal(STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS, assignments);
-      void pushCategoryStoreToServer({ productCategoryAssignments: assignments });
-    }
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  const normalized = normalizeCategoryTree(tree);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-
-  const updatedMatch = findSubcategory(currentSub.id, targetParent.id);
-  return updatedMatch!.subcategory;
 }
 
-export function moveSubcategoryOrder(
+export async function moveSubcategoryOrder(
   subcategoryId: string,
   direction: 'UP' | 'DOWN',
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category[] {
+): Promise<Category[]> {
   assertAuthorizedCategoryAdmin(actor);
-
-  const tree = ensureCategoriesInitialized();
-  for (let i = 0; i < tree.length; i++) {
-    const children = [...(tree[i].children || [])].sort(
-      (a, b) => (a.display_order ?? 99) - (b.display_order ?? 99)
-    );
-    const sIdx = children.findIndex((s) => s.id === subcategoryId);
-    if (sIdx !== -1) {
-      const swapIdx = direction === 'UP' ? sIdx - 1 : sIdx + 1;
-      if (swapIdx < 0 || swapIdx >= children.length) return tree;
-
-      const temp = children[sIdx];
-      children[sIdx] = children[swapIdx];
-      children[swapIdx] = temp;
-
-      const renumbered = children.map((c, idx) => ({
-        ...c,
-        display_order: idx + 1,
-        updated_at: new Date().toISOString(),
-      }));
-
-      tree[i] = {
-        ...tree[i],
-        children: renumbered,
-        updated_at: new Date().toISOString(),
-      };
-
-      const normalized = normalizeCategoryTree(tree);
-      writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-      void pushCategoryStoreToServer({ categories: normalized });
-      return normalized;
-    }
-  }
-  return tree;
+  const found = findSubcategory(subcategoryId);
+  if (!found) return ensureCategoriesInitialized();
+  const subs = [...(found.parentCategory.subcategories || [])];
+  const sIdx = subs.findIndex((s) => s.id === subcategoryId);
+  const swapIdx = direction === 'UP' ? sIdx - 1 : sIdx + 1;
+  if (sIdx === -1 || swapIdx < 0 || swapIdx >= subs.length) return ensureCategoriesInitialized();
+  const ids = subs.map((s) => s.id);
+  const [moved] = ids.splice(sIdx, 1);
+  ids.splice(swapIdx, 0, moved);
+  return reorderSubcategories(found.parentCategory.id, ids, actor);
 }
 
-export function reorderSubcategories(
-  parentCategoryId: string,
+export async function reorderSubcategories(
+  _parentCategoryId: string,
   orderedSubcategoryIds: string[],
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category[] {
+): Promise<Category[]> {
   assertAuthorizedCategoryAdmin(actor);
-
-  const tree = ensureCategoriesInitialized();
-  const pIdx = tree.findIndex((c) => c.id === parentCategoryId || c.slug === parentCategoryId);
-  if (pIdx === -1) {
-    throw new Error(`Parent category "${parentCategoryId}" not found.`);
+  try {
+    await apiClient.post('/api/v1/categories/reorder/', { ids: orderedSubcategoryIds });
+    return await syncCategoriesFromServer();
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  const childrenMap = new Map((tree[pIdx].children || []).map((c) => [c.id, c]));
-  const reordered: Category[] = [];
-
-  orderedSubcategoryIds.forEach((id) => {
-    const item = childrenMap.get(id);
-    if (item) {
-      reordered.push(item);
-      childrenMap.delete(id);
-    }
-  });
-  childrenMap.forEach((item) => reordered.push(item));
-
-  tree[pIdx] = {
-    ...tree[pIdx],
-    children: reordered.map((c, idx) => ({
-      ...c,
-      display_order: idx + 1,
-      updated_at: new Date().toISOString(),
-    })),
-    updated_at: new Date().toISOString(),
-  };
-
-  const normalized = normalizeCategoryTree(tree);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized;
 }
 
-export function deleteSubcategory(
+export async function deleteSubcategory(
   subcategoryId: string,
   optionsOrActor?: {
     associatedProductCount?: number;
@@ -1857,227 +1375,75 @@ export function deleteSubcategory(
     allProducts?: any[];
   } | CategoryAdminActor,
   actorArg?: CategoryAdminActor
-): Category[] {
+): Promise<Category[]> {
   let actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' };
-  let options: {
-    associatedProductCount?: number;
-    reassignToSubcategoryId?: string | null;
-    confirmed?: boolean;
-    allProducts?: any[];
-  } | undefined;
-
-  if (optionsOrActor && 'email' in optionsOrActor) {
-    actor = optionsOrActor;
-  } else if (optionsOrActor) {
+  let options: { reassignToSubcategoryId?: string | null } | undefined;
+  if (optionsOrActor && 'email' in optionsOrActor) actor = optionsOrActor;
+  else if (optionsOrActor) {
     options = optionsOrActor;
     if (actorArg) actor = actorArg;
-  } else if (actorArg) {
-    actor = actorArg;
-  }
+  } else if (actorArg) actor = actorArg;
 
   assertAuthorizedCategoryAdmin(actor);
-
-  const tree = ensureCategoriesInitialized();
-  const found = findSubcategory(subcategoryId);
-  if (!found) {
-    throw new Error(`Subcategory "${subcategoryId}" not found.`);
+  try {
+    await apiClient.delete(`/api/v1/categories/${encodeURIComponent(subcategoryId)}/`, {
+      data: options?.reassignToSubcategoryId ? { reassign_to: options.reassignToSubcategoryId } : undefined,
+    });
+    return await syncCategoriesFromServer();
+  } catch (err) {
+    throw normalizeApiError(err);
   }
-
-  const assignments = readLocal<Record<string, ProductCategoryAssignment>>(
-    STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS,
-    {}
-  );
-  const assignedProductIds = Object.keys(assignments).filter(
-    (pid) =>
-      assignments[pid].subcategory_id === found.subcategory.id ||
-      assignments[pid].subcategory_slug === found.subcategory.slug
-  );
-
-  const totalAssociated = Math.max(
-    found.subcategory.product_count || 0,
-    assignedProductIds.length,
-    options?.associatedProductCount || 0
-  );
-
-  if (totalAssociated > 0 && !options?.reassignToSubcategoryId) {
-    throw new Error(
-      `Cannot delete subcategory "${found.subcategory.name}" because ${totalAssociated} product(s) are associated with it. Please reassign those products to another subcategory first or deactivate this subcategory instead.`
-    );
-  }
-
-  if (options?.reassignToSubcategoryId) {
-    const targetSub = findSubcategory(options.reassignToSubcategoryId);
-    if (!targetSub) {
-      throw new Error('Target reassignment subcategory does not exist.');
-    }
-    const now = new Date().toISOString();
-    for (const pid of assignedProductIds) {
-      assignments[pid] = {
-        ...assignments[pid],
-        category_id: targetSub.parentCategory.id,
-        category_name: targetSub.parentCategory.name,
-        category_slug: targetSub.parentCategory.slug,
-        subcategory_id: targetSub.subcategory.id,
-        subcategory_name: targetSub.subcategory.name,
-        subcategory_slug: targetSub.subcategory.slug,
-        updated_at: now,
-      };
-    }
-    writeLocal(STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS, assignments);
-    void pushCategoryStoreToServer({ productCategoryAssignments: assignments });
-  }
-
-  const nextTree = tree.map((cat) => {
-    if (cat.id !== found.parentCategory.id) return cat;
-    const nextChildren = (cat.children || [])
-      .filter((s) => s.id !== found.subcategory.id)
-      .map((s, idx) => ({ ...s, display_order: idx + 1 }));
-    return {
-      ...cat,
-      children: nextChildren,
-      updated_at: new Date().toISOString(),
-    };
-  });
-
-  const normalized = normalizeCategoryTree(nextTree);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized;
 }
 
 export const syncCategoriesFromSharedDb = syncCategoriesFromServer;
 
-export function toggleMainCategoryStatus(
+export async function toggleMainCategoryStatus(
   categoryId: string,
   isActive: boolean,
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category {
+): Promise<Category> {
   return updateMainCategory(categoryId, { is_active: isActive }, actor);
 }
 
-export function toggleSubcategoryStatus(
+export async function toggleSubcategoryStatus(
   subcategoryId: string,
   isActive: boolean,
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Subcategory {
+): Promise<Subcategory> {
   return updateSubcategory(subcategoryId, { is_active: isActive }, actor);
 }
 
-export function reorderMainCategories(
+export async function reorderMainCategories(
   orderedCategoryIds: string[],
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category[] {
+): Promise<Category[]> {
   assertAuthorizedCategoryAdmin(actor);
-  const tree = ensureCategoriesInitialized();
-  const catMap = new Map(tree.map((c) => [c.id, c]));
-  const reordered: Category[] = [];
-
-  orderedCategoryIds.forEach((id) => {
-    const item = catMap.get(id);
-    if (item) {
-      reordered.push(item);
-      catMap.delete(id);
-    }
-  });
-  catMap.forEach((item) => reordered.push(item));
-
-  const normalized = normalizeCategoryTree(
-    reordered.map((c, idx) => ({ ...c, display_order: idx + 1, updated_at: new Date().toISOString() }))
-  );
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized;
+  try {
+    await apiClient.post('/api/v1/categories/reorder/', { ids: orderedCategoryIds });
+    return await syncCategoriesFromServer();
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
 }
 
-export function deleteMainCategory(
+export async function deleteMainCategory(
   categoryId: string,
-  options?: {
-    reassignToCategoryId?: string | null;
-    confirmed?: boolean;
-    allProducts?: any[];
-  },
+  options?: { reassignToCategoryId?: string | null },
   actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category[] {
+): Promise<Category[]> {
   assertAuthorizedCategoryAdmin(actor);
-  const tree = ensureCategoriesInitialized();
-  const cat = findMainCategory(categoryId);
-  if (!cat) throw new Error(`Category "${categoryId}" not found.`);
-
-  const assignments = readLocal<Record<string, ProductCategoryAssignment>>(
-    STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS,
-    {}
-  );
-  const assignedPids = Object.keys(assignments).filter(
-    (pid) => assignments[pid].category_id === cat.id || assignments[pid].category_slug === cat.slug
-  );
-  const totalProds = Math.max(cat.product_count || 0, assignedPids.length);
-
-  if (totalProds > 0 && !options?.reassignToCategoryId && !options?.confirmed) {
-    throw new Error(
-      `Cannot delete category "${cat.name}" because it has ${totalProds} associated product(s). Please reassign products first or deactivate the category.`
-    );
-  }
-
-  if (options?.reassignToCategoryId) {
-    const targetCat = findMainCategory(options.reassignToCategoryId);
-    if (!targetCat) throw new Error('Target reassignment category does not exist.');
-    const now = new Date().toISOString();
-    for (const pid of assignedPids) {
-      assignments[pid] = {
-        ...assignments[pid],
-        category_id: targetCat.id,
-        category_name: targetCat.name,
-        category_slug: targetCat.slug,
-        subcategory_id: null,
-        subcategory_name: null,
-        subcategory_slug: null,
-        updated_at: now,
-      };
-    }
-    writeLocal(STORAGE_KEYS.PRODUCT_CATEGORY_ASSIGNMENTS, assignments);
-    void pushCategoryStoreToServer({ productCategoryAssignments: assignments });
-  }
-
-  const nextTree = tree.filter((c) => c.id !== cat.id);
-  const normalized = normalizeCategoryTree(nextTree);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized;
-}
-
-export function resetCategoriesToDefault12(
-  actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
-): Category[] {
-  assertAuthorizedCategoryAdmin(actor);
-  const existing = ensureCategoriesInitialized();
-  const existingCatMap = new Map(existing.map((c) => [c.id, c]));
-
-  const seeded = buildSeedCategoryTree();
-  const merged: Category[] = seeded.map((seedMain) => {
-    const cur = existingCatMap.get(seedMain.id);
-    if (!cur) return seedMain;
-    const existingSubs = cur.children || [];
-    const existingSubMap = new Map(existingSubs.map((s) => [s.slug, s]));
-
-    const mergedSubs = [...existingSubs];
-    seedMain.children.forEach((seedSub) => {
-      if (!existingSubMap.has(seedSub.slug)) {
-        mergedSubs.push(seedSub);
-      }
+  try {
+    await apiClient.delete(`/api/v1/categories/${encodeURIComponent(categoryId)}/`, {
+      data: options?.reassignToCategoryId ? { reassign_to: options.reassignToCategoryId } : undefined,
     });
-
-    return {
-      ...cur,
-      display_order: cur.display_order ?? seedMain.display_order,
-      icon: cur.icon || seedMain.icon,
-      description: cur.description || seedMain.description,
-      children: mergedSubs,
-    };
-  });
-
-  const normalized = normalizeCategoryTree(merged);
-  writeLocal(STORAGE_KEYS.CATEGORIES, normalized);
-  void pushCategoryStoreToServer({ categories: normalized });
-  return normalized;
+    return await syncCategoriesFromServer();
+  } catch (err) {
+    throw normalizeApiError(err);
+  }
 }
 
+export async function resetCategoriesToDefault12(
+  _actor: CategoryAdminActor = { email: 'admin@dovi.com', role: 'ADMIN' }
+): Promise<Category[]> {
+  return await syncCategoriesFromServer();
+}

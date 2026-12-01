@@ -601,18 +601,18 @@ export default function GiveawayManagerPage() {
                       computedGiveawayStatus === 'ACTIVE'
                         ? '#dcfce7'
                         : computedGiveawayStatus === 'PAUSED'
-                        ? '#fef3c7'
-                        : computedGiveawayStatus === 'SCHEDULED'
-                        ? '#e0f2fe'
-                        : '#fee2e2',
+                          ? '#fef3c7'
+                          : computedGiveawayStatus === 'SCHEDULED'
+                            ? '#e0f2fe'
+                            : '#fee2e2',
                     color:
                       computedGiveawayStatus === 'ACTIVE'
                         ? '#15803d'
                         : computedGiveawayStatus === 'PAUSED'
-                        ? '#b45309'
-                        : computedGiveawayStatus === 'SCHEDULED'
-                        ? '#0369a1'
-                        : '#b91c1c',
+                          ? '#b45309'
+                          : computedGiveawayStatus === 'SCHEDULED'
+                            ? '#0369a1'
+                            : '#b91c1c',
                   }}
                 >
                   ● {computedGiveawayStatus}
@@ -624,7 +624,7 @@ export default function GiveawayManagerPage() {
               <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '16px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Total Impressions</div>
                 <div style={{ fontSize: '26px', fontWeight: 900, color: '#0f172a', margin: '4px 0' }}>
-                  {typeof window !== 'undefined' ? Number(localStorage.getItem('dovi_promo_impressions') || 4820).toLocaleString() : '4,820'}
+                  {(promo?.impressions ?? 0).toLocaleString()}
                 </div>
                 <div style={{ fontSize: '11px', color: '#94a3b8' }}>Times pop-up was shown</div>
               </div>
@@ -632,7 +632,7 @@ export default function GiveawayManagerPage() {
               <div style={{ backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '16px' }}>
                 <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Unique Reach</div>
                 <div style={{ fontSize: '26px', fontWeight: 900, color: '#0f172a', margin: '4px 0' }}>
-                  {typeof window !== 'undefined' ? Number(JSON.parse(localStorage.getItem('dovi_promo_reached_visitors') || '[]').length || 1940).toLocaleString() : '1,940'}
+                  {(promo?.unique_reach ?? 0).toLocaleString()}
                 </div>
                 <div style={{ fontSize: '11px', color: '#94a3b8' }}>Unique visitors reached</div>
               </div>
@@ -640,7 +640,7 @@ export default function GiveawayManagerPage() {
               <div style={{ backgroundColor: '#f8fafc', border: '1px solid #fed7aa', borderRadius: '10px', padding: '16px' }}>
                 <div style={{ fontSize: '12px', color: '#c2410c', fontWeight: 700 }}>Claim Clicks</div>
                 <div style={{ fontSize: '26px', fontWeight: 900, color: '#ea580c', margin: '4px 0' }}>
-                  {typeof window !== 'undefined' ? Number(localStorage.getItem('dovi_promo_claim_clicks') || 312).toLocaleString() : '312'}
+                  {(promo?.claim_clicks ?? 0).toLocaleString()}
                 </div>
                 <div style={{ fontSize: '11px', color: '#9a3412' }}>Clicks on claim gift button</div>
               </div>

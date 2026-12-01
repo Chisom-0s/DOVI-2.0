@@ -110,11 +110,10 @@ export default function BannerFormPage({ banner, onClose, onSave }: BannerFormPa
   useEffect(() => {
     let isMounted = true;
     setIsLoadingProducts(true);
-    adminApi.listProducts({ page: 1 })
-      .then((res: any) => {
+    adminApi.listAllProducts()
+      .then((items) => {
         if (!isMounted) return;
-        const items = res?.items || [];
-        setAvailableProducts(items);
+        setAvailableProducts(Array.isArray(items) ? items : []);
       })
       .catch(() => {})
       .finally(() => {

@@ -4,7 +4,9 @@ import apiClient from '@/api/client';
 import { adminApi } from '@/api/admin';
 import { adminCache } from '@/services/adminCache';
 import { sanitizeProductDescription } from '@/utils/productDescription';
+import { notifyCatalogUpdated } from '@/services/orderPaymentSync';
 import {
+  syncHomepagePlacementsFromServer,
   getProductHomepagePlacement,
   saveProductHomepagePlacement,
   listMerchandisingSections,
@@ -113,15 +115,9 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 async function verifyProductPublication(productId: string, productName: string): Promise<boolean> {
   console.log(`[DOVI_PUBLICATION_SAFEGUARD] Verifying catalogue visibility for product "${productName}" (ID: ${productId})...`);
   try {
-    // 1. Invalidate storefront caches so customer views update immediately
-    try {
-      localStorage.removeItem('dovi_real_products_cache');
-      sessionStorage.removeItem('dovi_real_products_cache');
-      localStorage.setItem('dovi_catalog_last_updated', Date.now().toString());
-      window.dispatchEvent(new CustomEvent('dovi-products-updated', { detail: { productId } }));
-    } catch {}
+    notifyCatalogUpdated();
 
-    // 2. Query public endpoint to verify product is indexed and published
+    // Query public endpoint to verify product is indexed and published
     const res = await apiClient.get(`/api/v1/products/${productId}/`);
     if (res?.data && (res.data.id === productId || res.data.name === productName)) {
       console.log(`[DOVI_PUBLICATION_SAFEGUARD] SUCCESS: Product "${productName}" is verified in catalogue with status "${res.data.status || 'PUBLISHED'}".`);
@@ -226,7 +222,9 @@ export default function ProductsPage() {
 
   const [availableCustomSections, setAvailableCustomSections] = useState<MerchandisingSection[]>([]);
   useEffect(() => {
-    setAvailableCustomSections(listMerchandisingSections().filter((s) => s.is_custom));
+    syncHomepagePlacementsFromServer()
+      .then(() => setAvailableCustomSections(listMerchandisingSections().filter((s) => s.is_custom)))
+      .catch(() => setAvailableCustomSections(listMerchandisingSections().filter((s) => s.is_custom)));
   }, []);
 
   // Stock Units & Color Variants
@@ -790,12 +788,20 @@ export default function ProductsPage() {
         await adminApi.updateProduct(editingProduct.id, {
           name: form.name.trim(),
           category: categoryDatabaseUuid,
+          subcategory: catValidation.subcategory?.id || null,
           base_price: priceNum,
           description: formattedDescription,
           status: form.status,
+          delivery_classification: deliveryForm.delivery_classification,
+          weight_kg: deliveryForm.weight_kg,
+          dimensions_cm: deliveryForm.dimensions_cm,
+          requires_special_handling: deliveryForm.requires_special_handling,
+          can_consolidate_with_furniture: deliveryForm.can_consolidate_with_furniture,
+          max_items_per_shipment: deliveryForm.max_items_per_shipment,
+          delivery_notes: deliveryForm.delivery_notes,
         });
 
-        saveProductCategoryAssignment(editingProduct.id, {
+        await saveProductCategoryAssignment(editingProduct.id, {
           categoryIdOrSlug: catValidation.mainCategory.id,
           subcategoryIdOrSlug: catValidation.subcategory?.id || null,
         });
@@ -833,9 +839,17 @@ export default function ProductsPage() {
         const createdProduct = await adminApi.createProduct({
           name: form.name.trim(),
           category: categoryDatabaseUuid,
+          subcategory: catValidation.subcategory?.id || null,
           base_price: priceNum,
           description: formattedDescription,
           status: form.status,
+          delivery_classification: deliveryForm.delivery_classification,
+          weight_kg: deliveryForm.weight_kg,
+          dimensions_cm: deliveryForm.dimensions_cm,
+          requires_special_handling: deliveryForm.requires_special_handling,
+          can_consolidate_with_furniture: deliveryForm.can_consolidate_with_furniture,
+          max_items_per_shipment: deliveryForm.max_items_per_shipment,
+          delivery_notes: deliveryForm.delivery_notes,
           variants: variantsPayload,
         });
 
@@ -847,7 +861,7 @@ export default function ProductsPage() {
           createdProduct?.product?.id;
 
         if (targetProductId) {
-          saveProductCategoryAssignment(String(targetProductId), {
+          await saveProductCategoryAssignment(String(targetProductId), {
             categoryIdOrSlug: catValidation.mainCategory.id,
             subcategoryIdOrSlug: catValidation.subcategory?.id || null,
           });
@@ -921,12 +935,7 @@ export default function ProductsPage() {
     setIsArchivePending(true);
     try {
       await adminApi.archiveProduct(productToArchive.id);
-      try {
-        localStorage.removeItem('dovi_real_products_cache');
-        sessionStorage.removeItem('dovi_real_products_cache');
-        localStorage.setItem('dovi_catalog_last_updated', Date.now().toString());
-        window.dispatchEvent(new CustomEvent('dovi-products-updated', { detail: { productId: productToArchive.id } }));
-      } catch {}
+      notifyCatalogUpdated();
       toast.success(`Product "${productToArchive.name}" deleted.`);
       setProducts((prev) => prev.filter((p) => p.id !== productToArchive.id));
       setProductToArchive(null);

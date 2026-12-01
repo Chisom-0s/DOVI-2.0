@@ -63,14 +63,8 @@ export default function CategoriesPage() {
     if (showSpinner) setIsLoading(true);
     setError(null);
     try {
-      await syncCategoriesFromSharedDb().catch(() => {});
-      let prodList: ProductSummary[] = [];
-      try {
-        const prodRes = await adminApi.listProducts({ page: 1 });
-        prodList = prodRes.results || [];
-      } catch {
-        prodList = [];
-      }
+      await syncCategoriesFromSharedDb();
+      const prodList = await adminApi.listAllProducts();
       setAllProducts(prodList);
 
       const mainCats = listMainCategories({ includeInactive: true, products: prodList });
@@ -274,7 +268,7 @@ export default function CategoriesPage() {
       const orderNum = Math.max(1, parseInt(displayOrder, 10) || 1);
 
       if (formMode === 'EDIT_MAIN_CATEGORY' && selectedId) {
-        updateMainCategory(selectedId, {
+        await updateMainCategory(selectedId, {
           name: name.trim(),
           description: description.trim(),
           icon: icon.trim() || undefined,
@@ -288,7 +282,7 @@ export default function CategoriesPage() {
           setIsSubmitting(false);
           return;
         }
-        updateSubcategory(selectedId, {
+        await updateSubcategory(selectedId, {
           name: name.trim(),
           slug: slug.trim() || undefined,
           parent_category_id: parentCategoryId,
@@ -304,7 +298,7 @@ export default function CategoriesPage() {
           setIsSubmitting(false);
           return;
         }
-        createSubcategory({
+        await createSubcategory({
           name: name.trim(),
           slug: slug.trim() || undefined,
           parent_category_id: parentCategoryId,
@@ -326,10 +320,10 @@ export default function CategoriesPage() {
   };
 
   // Toggle Active / Inactive for Main Category
-  const handleToggleMainActive = (cat: Category) => {
+  const handleToggleMainActive = async (cat: Category) => {
     try {
       const nextStatus = cat.is_active === false;
-      toggleMainCategoryStatus(cat.id, nextStatus);
+      await toggleMainCategoryStatus(cat.id, nextStatus);
       refreshLocalTree();
       toast.success(
         `Category "${cat.name}" ${nextStatus ? 'activated (visible on storefront)' : 'deactivated (hidden from new listings)'}.`
@@ -340,10 +334,10 @@ export default function CategoriesPage() {
   };
 
   // Toggle Active / Inactive for Subcategory
-  const handleToggleSubActive = (sub: Subcategory) => {
+  const handleToggleSubActive = async (sub: Subcategory) => {
     try {
       const nextStatus = sub.is_active === false;
-      toggleSubcategoryStatus(sub.id, nextStatus);
+      await toggleSubcategoryStatus(sub.id, nextStatus);
       refreshLocalTree();
       toast.success(
         `Subcategory "${sub.name}" ${nextStatus ? 'activated' : 'deactivated'}.`
@@ -354,14 +348,14 @@ export default function CategoriesPage() {
   };
 
   // Move Main Category Display Order Up / Down
-  const handleMoveMainCategory = (index: number, direction: 'UP' | 'DOWN') => {
+  const handleMoveMainCategory = async (index: number, direction: 'UP' | 'DOWN') => {
     const targetIndex = direction === 'UP' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= categories.length) return;
     const ids = categories.map((c) => c.id);
     const [moved] = ids.splice(index, 1);
     ids.splice(targetIndex, 0, moved);
     try {
-      reorderMainCategories(ids);
+      await reorderMainCategories(ids);
       refreshLocalTree();
       toast.success('Main category display order updated.');
     } catch (err: any) {
@@ -370,7 +364,7 @@ export default function CategoriesPage() {
   };
 
   // Move Subcategory Display Order Up / Down within its Parent Category
-  const handleMoveSubcategory = (parentCat: Category, subIndex: number, direction: 'UP' | 'DOWN') => {
+  const handleMoveSubcategory = async (parentCat: Category, subIndex: number, direction: 'UP' | 'DOWN') => {
     const subs = parentCat.subcategories || [];
     const targetIndex = direction === 'UP' ? subIndex - 1 : subIndex + 1;
     if (targetIndex < 0 || targetIndex >= subs.length) return;
@@ -378,7 +372,7 @@ export default function CategoriesPage() {
     const [moved] = subIds.splice(subIndex, 1);
     subIds.splice(targetIndex, 0, moved);
     try {
-      reorderSubcategories(parentCat.id, subIds);
+      await reorderSubcategories(parentCat.id, subIds);
       refreshLocalTree();
       toast.success(`Reordered subcategories under ${parentCat.name}.`);
     } catch (err: any) {
@@ -387,7 +381,7 @@ export default function CategoriesPage() {
   };
 
   // Initiate Subcategory Delete (checks product count first)
-  const handleInitiateSubcategoryDelete = (sub: Subcategory, parentCat: Category) => {
+  const handleInitiateSubcategoryDelete = async (sub: Subcategory, parentCat: Category) => {
     if ((sub.product_count ?? 0) > 0) {
       const siblingSubs = (parentCat.subcategories || []).filter((s) => s.id !== sub.id && s.is_active !== false);
       setReassignTargetSubId(siblingSubs[0]?.id || '');
@@ -399,7 +393,7 @@ export default function CategoriesPage() {
     if (!confirmed) return;
 
     try {
-      deleteSubcategory(sub.id, { confirmed: true, allProducts });
+      await deleteSubcategory(sub.id, { confirmed: true, allProducts });
       refreshLocalTree();
       toast.success(`Subcategory "${sub.name}" deleted.`);
     } catch (err: any) {
@@ -407,11 +401,11 @@ export default function CategoriesPage() {
     }
   };
 
-  const handleConfirmDeleteWithReassignment = () => {
+  const handleConfirmDeleteWithReassignment = async () => {
     if (!subToDelete) return;
     setIsDeletingSub(true);
     try {
-      deleteSubcategory(subToDelete.sub.id, {
+      await deleteSubcategory(subToDelete.sub.id, {
         reassignToSubcategoryId: reassignTargetSubId || undefined,
         confirmed: true,
         allProducts,
@@ -431,14 +425,14 @@ export default function CategoriesPage() {
   };
 
   // Assign a flagged product from the review queue
-  const handleAssignFlaggedProduct = (product: ProductSummary) => {
+  const handleAssignFlaggedProduct = async (product: ProductSummary) => {
     const selection = reviewAssignments[product.id];
     if (!selection?.categoryId) {
       toast.error('Please select a Main Category for this product.');
       return;
     }
     try {
-      saveProductCategoryAssignment(product.id, {
+      await saveProductCategoryAssignment(product.id, {
         categoryIdOrSlug: selection.categoryId,
         subcategoryIdOrSlug: selection.subcategoryId || null,
       });
@@ -483,16 +477,18 @@ export default function CategoriesPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('Restore any missing default subcategories across the 12 main DOVI categories? Custom subcategories and product assignments will be preserved.')) {
-                resetCategoriesToDefault12();
-                refreshLocalTree();
-                toast.success('Default 12 main categories & 74 subcategories verified.');
+            onClick={async () => {
+              try {
+                await resetCategoriesToDefault12();
+                await loadData(false);
+                toast.success('Refreshed categories & subcategories from backend.');
+              } catch (err: any) {
+                toast.error(err?.message || 'Failed to refresh categories.');
               }
             }}
             style={secondaryBtnStyles}
           >
-            Sync Default Structure
+            Refresh Categories
           </button>
         </div>
       </div>

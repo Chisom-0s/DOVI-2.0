@@ -1,3 +1,4 @@
+import apiClient from '@/api/client';
 import type {
   LaunchGiveawayPromotion,
   GiveawayClaim,
@@ -88,7 +89,21 @@ export function saveLocalGiveawayPromotion(promo: LaunchGiveawayPromotion): void
 }
 
 export async function fetchAuthoritativeGiveawayPromotion(): Promise<LaunchGiveawayPromotion> {
-  // Check shared delivery DB endpoint first
+  try {
+    const { data } = await apiClient.get('/api/v1/promotions/giveaway/');
+    const remote = data?.promo || data;
+    if (remote && (remote.qualifying_subtotal !== undefined || remote.status)) {
+      const promo: LaunchGiveawayPromotion = {
+        ...DEFAULT_LAUNCH_GIVEAWAY_PROMOTION,
+        ...remote,
+      };
+      promo.status = computeGiveawayStatus(promo);
+      saveLocalGiveawayPromotion(promo);
+      return promo;
+    }
+  } catch {}
+
+  // Check shared delivery DB endpoint fallback
   try {
     const res = await fetch('/__dovi_delivery_db__');
     if (res.ok) {

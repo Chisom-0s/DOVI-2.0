@@ -162,17 +162,20 @@ export default function Save2OwnGoalsPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <a
-            href={adminApi.exportSave2OwnGoalsCsvUrl({
-              status: statusFilter || undefined,
-              q: searchTerm || undefined,
-            })}
-            target="_blank"
-            rel="noreferrer"
-            style={{ padding: '8px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, backgroundColor: '#ffffff', color: '#4b5563', border: '1px solid #d1d5db', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          <button
+            type="button"
+            onClick={() =>
+              adminApi
+                .downloadSave2OwnCsv('goals', {
+                  status: statusFilter || undefined,
+                  q: searchTerm || undefined,
+                })
+                .catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))
+            }
+            style={{ padding: '8px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, backgroundColor: '#ffffff', color: '#4b5563', border: '1px solid #d1d5db', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
             📥 Export CSV
-          </a>
+          </button>
         </div>
       </div>
 

@@ -181,17 +181,20 @@ export default function Save2OwnContributionsPage() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <a
-            href={adminApi.exportSave2OwnContributionsCsvUrl({
-              status: statusFilter || undefined,
-              search: searchTerm || undefined,
-            })}
-            target="_blank"
-            rel="noreferrer"
-            style={{ ...tabInactiveStyles, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          <button
+            type="button"
+            onClick={() =>
+              adminApi
+                .downloadSave2OwnCsv('contributions', {
+                  status: statusFilter || undefined,
+                  search: searchTerm || undefined,
+                })
+                .catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))
+            }
+            style={{ ...tabInactiveStyles, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
             📥 Export CSV
-          </a>
+          </button>
         </div>
       </div>
 

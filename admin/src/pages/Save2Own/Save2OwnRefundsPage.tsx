@@ -181,17 +181,20 @@ export default function Save2OwnRefundsPage() {
 
         {/* CSV Export Button */}
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <a
-            href={adminApi.exportSave2OwnRefundsCsvUrl({
-              q: searchTerm || undefined,
-              status: statusFilter || undefined,
-            })}
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={() =>
+              adminApi
+                .downloadSave2OwnCsv('refunds', {
+                  q: searchTerm || undefined,
+                  status: statusFilter || undefined,
+                })
+                .catch((err: any) => toast.error(err?.message || 'Failed to export CSV'))
+            }
             style={btnSecondaryStyles}
           >
             📥 Export CSV
-          </a>
+          </button>
         </div>
       </div>
 
