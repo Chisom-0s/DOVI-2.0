@@ -291,129 +291,12 @@ export function normalizeBackendProductToSummary(p: any): ProductSummary {
  */
 let inMemoryProductsCache: ProductSummary[] | null = null;
 let lastProductsFetchTime = 0;
+let lastProductsFailureTime = 0;
+let pendingProductsFetch: Promise<ProductSummary[]> | null = null;
 const PRODUCTS_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
+const PRODUCTS_FAILURE_COOLDOWN_MS = 15 * 1000; // Back off 15s after network/429 failure
 
-export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
-  await syncHomepagePlacementsFromServer().catch(() => { });
-  let deletedIds: string[] = [];
-  try {
-    deletedIds = JSON.parse(localStorage.getItem('dovi_deleted_product_ids') || '[]');
-  } catch { }
-
-  const filterActive = (list: ProductSummary[]) =>
-    list
-      .filter((p) => !deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED')
-      .map((p) => enrichProductWithDelivery(p));
-
-  // 1. Check in-memory cache first (0 ms)
-  const now = Date.now();
-  if (inMemoryProductsCache && inMemoryProductsCache.length > 0 && (now - lastProductsFetchTime < PRODUCTS_CACHE_TTL_MS)) {
-    return filterActive(inMemoryProductsCache);
-  }
-
-  // 2. Check sessionStorage cache for instant hydration
-  try {
-    const fromSession = sessionStorage.getItem('dovi_real_products_cache');
-    if (fromSession) {
-      const parsed: ProductSummary[] = JSON.parse(fromSession);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        inMemoryProductsCache = parsed;
-        // If cached within TTL, return immediately
-        const cachedTimestamp = Number(sessionStorage.getItem('dovi_real_products_cache_time') || '0');
-        if (now - cachedTimestamp < PRODUCTS_CACHE_TTL_MS) {
-          return filterActive(parsed);
-        }
-      }
-    }
-  } catch { }
-
-  // 3. Single bounded initial fetch (page 1, page_size 24) — avoids multi-roundtrip 40s freeze
-  try {
-    let pageData: any = null;
-    try {
-      const { data } = await apiClient.get('/api/v1/products/', { params: { page: 1, page_size: 24 } });
-      pageData = data;
-    } catch (pageErr: any) {
-      console.warn('Initial product page fetch failed, falling back to cache:', pageErr?.message || pageErr);
-    }
-
-    const rawList: any[] = pageData ? (Array.isArray(pageData) ? pageData : pageData?.results || []) : [];
-
-    // Always merge API results with SEED_RAW_PRODUCTS baseline so catalogue is never truncated
-    const combinedRawMap = new Map<string, any>();
-    (SEED_RAW_PRODUCTS || []).forEach((p: any) => {
-      if (p && p.id) combinedRawMap.set(p.id, p);
-    });
-    rawList.forEach((p: any) => {
-      if (p && p.id) combinedRawMap.set(p.id, p);
-    });
-    const mergedRawList = Array.from(combinedRawMap.values());
-
-    if (mergedRawList.length > 0) {
-      const normalized = mergedRawList
-        .filter((p: any) => {
-          if (!p) return false;
-          if (deletedIds.includes(p.id)) return false;
-          if (p.status === 'ARCHIVED' || p.status === 'DELETED') return false;
-          return true;
-        })
-        .map((p) => normalizeBackendProductToSummary(p));
-
-      inMemoryProductsCache = normalized;
-      lastProductsFetchTime = Date.now();
-
-      try {
-        sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
-        sessionStorage.setItem('dovi_real_products_cache_time', String(lastProductsFetchTime));
-        localStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
-      } catch { }
-
-      // 4. Progressive non-blocking background prefetch for all remaining pages
-      const totalCount = typeof pageData?.count === 'number' ? pageData.count : rawList.length;
-      if (pageData?.next && totalCount > 24) {
-        setTimeout(async () => {
-          try {
-            let nextP = 2;
-            let more = true;
-            const extendedMap = new Map<string, any>();
-            (inMemoryProductsCache || normalized).forEach((p) => extendedMap.set(p.id, p));
-
-            while (more) {
-              const { data: pData } = await apiClient.get('/api/v1/products/', { params: { page: nextP, page_size: 24 } });
-              const pList: any[] = Array.isArray(pData) ? pData : pData?.results || [];
-              if (pList.length === 0) {
-                more = false;
-                break;
-              }
-              pList.forEach((p) => {
-                if (!deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED') {
-                  extendedMap.set(p.id, normalizeBackendProductToSummary(p));
-                }
-              });
-              more = Boolean(pData?.next);
-              nextP++;
-            }
-
-            const extendedList = Array.from(extendedMap.values());
-            inMemoryProductsCache = extendedList;
-            try {
-              sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(extendedList));
-              localStorage.setItem('dovi_real_products_cache', JSON.stringify(extendedList));
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('dovi-products-updated'));
-              }
-            } catch { }
-          } catch { }
-        }, 1000);
-      }
-
-      return normalized;
-    }
-  } catch (err) {
-    console.warn('Could not fetch real products from backend, checking local cache:', err);
-  }
-
-  // Fallback: merge sessionStorage and localStorage with SEED_REAL_PRODUCTS baseline
+function getProductsFallbackList(filterActive: (list: ProductSummary[]) => ProductSummary[]): ProductSummary[] {
   const fallbackMap = new Map<string, ProductSummary>();
   (SEED_REAL_PRODUCTS || []).forEach((p) => fallbackMap.set(p.id, p));
 
@@ -438,11 +321,153 @@ export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
   } catch { }
 
   const fallbackList = Array.from(fallbackMap.values());
-  if (fallbackList.length > 0) {
-    return filterActive(fallbackList);
+  return fallbackList.length > 0 ? filterActive(fallbackList) : [];
+}
+
+export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
+  let deletedIds: string[] = [];
+  try {
+    deletedIds = JSON.parse(localStorage.getItem('dovi_deleted_product_ids') || '[]');
+  } catch { }
+
+  const filterActive = (list: ProductSummary[]) =>
+    list
+      .filter((p) => !deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED')
+      .map((p) => enrichProductWithDelivery(p));
+
+  // 1. Check in-memory cache first (0 ms)
+  const now = Date.now();
+  if (inMemoryProductsCache && inMemoryProductsCache.length > 0 && (now - lastProductsFetchTime < PRODUCTS_CACHE_TTL_MS)) {
+    return filterActive(inMemoryProductsCache);
   }
 
-  return [];
+  // 2. Check sessionStorage cache for instant hydration
+  try {
+    const fromSession = sessionStorage.getItem('dovi_real_products_cache');
+    if (fromSession) {
+      const parsed: ProductSummary[] = JSON.parse(fromSession);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        inMemoryProductsCache = parsed;
+        const cachedTimestamp = Number(sessionStorage.getItem('dovi_real_products_cache_time') || '0');
+        if (now - cachedTimestamp < PRODUCTS_CACHE_TTL_MS) {
+          lastProductsFetchTime = cachedTimestamp;
+          return filterActive(parsed);
+        }
+      }
+    }
+  } catch { }
+
+  // 2b. Cooldown guard after network/rate-limit failure so retries never storm backend
+  if (lastProductsFailureTime > 0 && now - lastProductsFailureTime < PRODUCTS_FAILURE_COOLDOWN_MS) {
+    return getProductsFallbackList(filterActive);
+  }
+
+  // 2c. Deduplicate concurrent callers into a single request
+  if (pendingProductsFetch) {
+    return pendingProductsFetch;
+  }
+
+  pendingProductsFetch = (async () => {
+    await syncHomepagePlacementsFromServer().catch(() => { });
+
+    // 3. Single bounded initial fetch (page 1, page_size 24) — avoids multi-roundtrip 40s freeze
+    try {
+      let pageData: any = null;
+      try {
+        const { data } = await apiClient.get('/api/v1/products/', { params: { page: 1, page_size: 24 } });
+        pageData = data;
+      } catch (pageErr: any) {
+        lastProductsFailureTime = Date.now();
+        console.warn('Initial product page fetch failed, falling back to cache:', pageErr?.message || pageErr);
+      }
+
+      const rawList: any[] = pageData ? (Array.isArray(pageData) ? pageData : pageData?.results || []) : [];
+
+      // Always merge API results with SEED_RAW_PRODUCTS baseline so catalogue is never truncated
+      const combinedRawMap = new Map<string, any>();
+      (SEED_RAW_PRODUCTS || []).forEach((p: any) => {
+        if (p && p.id) combinedRawMap.set(p.id, p);
+      });
+      rawList.forEach((p: any) => {
+        if (p && p.id) combinedRawMap.set(p.id, p);
+      });
+      const mergedRawList = Array.from(combinedRawMap.values());
+
+      if (mergedRawList.length > 0) {
+        const normalized = mergedRawList
+          .filter((p: any) => {
+            if (!p) return false;
+            if (deletedIds.includes(p.id)) return false;
+            if (p.status === 'ARCHIVED' || p.status === 'DELETED') return false;
+            return true;
+          })
+          .map((p) => normalizeBackendProductToSummary(p));
+
+        inMemoryProductsCache = normalized;
+        lastProductsFetchTime = Date.now();
+
+        try {
+          sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
+          sessionStorage.setItem('dovi_real_products_cache_time', String(lastProductsFetchTime));
+          localStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
+        } catch { }
+
+        // 4. Progressive non-blocking background prefetch for all remaining pages
+        const totalCount = typeof pageData?.count === 'number' ? pageData.count : rawList.length;
+        if (pageData?.next && totalCount > 24) {
+          setTimeout(async () => {
+            try {
+              let nextP = 2;
+              let more = true;
+              const extendedMap = new Map<string, any>();
+              (inMemoryProductsCache || normalized).forEach((p) => extendedMap.set(p.id, p));
+
+              while (more) {
+                const { data: pData } = await apiClient.get('/api/v1/products/', { params: { page: nextP, page_size: 24 } });
+                const pList: any[] = Array.isArray(pData) ? pData : pData?.results || [];
+                if (pList.length === 0) {
+                  more = false;
+                  break;
+                }
+                pList.forEach((p) => {
+                  if (!deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED') {
+                    extendedMap.set(p.id, normalizeBackendProductToSummary(p));
+                  }
+                });
+                more = Boolean(pData?.next);
+                nextP++;
+              }
+
+              const extendedList = Array.from(extendedMap.values());
+              inMemoryProductsCache = extendedList;
+              lastProductsFetchTime = Date.now();
+              try {
+                sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(extendedList));
+                sessionStorage.setItem('dovi_real_products_cache_time', String(lastProductsFetchTime));
+                localStorage.setItem('dovi_real_products_cache', JSON.stringify(extendedList));
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('dovi-products-updated'));
+                }
+              } catch { }
+            } catch { }
+          }, 1000);
+        }
+
+        return normalized;
+      }
+    } catch (err) {
+      lastProductsFailureTime = Date.now();
+      console.warn('Could not fetch real products from backend, checking local cache:', err);
+    }
+
+    return getProductsFallbackList(filterActive);
+  })();
+
+  try {
+    return await pendingProductsFetch;
+  } finally {
+    pendingProductsFetch = null;
+  }
 }
 
 function getMockSections(): HomepageSection[] {

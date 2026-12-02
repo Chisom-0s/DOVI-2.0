@@ -113,25 +113,31 @@ export default function HomePage() {
 
   useEffect(() => {
     let isMounted = true;
+    let inFlightLoad: Promise<void> | null = null;
 
     const loadHomeData = async () => {
-      try {
-        const data = await homepageApi.getData();
-        if (isMounted && data && Array.isArray(data.sections)) {
-          const map: Record<string, HomepageSection> = {};
-          for (const s of data.sections) {
-            map[s.key] = s;
-            if (s.id) map[s.id] = s;
+      if (inFlightLoad) return inFlightLoad;
+      inFlightLoad = (async () => {
+        try {
+          const data = await homepageApi.getData();
+          if (isMounted && data && Array.isArray(data.sections)) {
+            const map: Record<string, HomepageSection> = {};
+            for (const s of data.sections) {
+              map[s.key] = s;
+              if (s.id) map[s.id] = s;
+            }
+            setSectionsMap(map);
           }
-          setSectionsMap(map);
+        } catch (err) {
+          console.error('Failed to load homepage data:', err);
+        } finally {
+          inFlightLoad = null;
+          if (isMounted) {
+            setIsLoading(false);
+          }
         }
-      } catch (err) {
-        console.error('Failed to load homepage data:', err);
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
+      })();
+      return inFlightLoad;
     };
 
     loadHomeData();
