@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { authApi } from '@/api/auth';
-import { notificationsApi } from '@/api/notifications';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { useAuth } from '@/contexts/AuthContext';
 import { ApiErrorMessage, FieldError } from '@/components/common/ApiErrorMessage';
 import type { APIError } from '@/types';
 import GoogleAuthButton from '@/components/auth/GoogleAuthButton';
@@ -11,7 +11,10 @@ import GoogleAuthButton from '@/components/auth/GoogleAuthButton';
 // POST /api/v1/auth/register/
 // ============================================================
 export default function RegisterPage() {
+  const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: { pathname: string } })?.from?.pathname ?? '/';
 
 
 
@@ -26,7 +29,6 @@ export default function RegisterPage() {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<APIError | null>(null);
-  const [success, setSuccess] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -49,7 +51,7 @@ export default function RegisterPage() {
 
     setIsSubmitting(true);
     try {
-      await authApi.register({
+      const createdUser = await register({
         first_name: form.first_name,
         last_name: form.last_name,
         email: form.email,
@@ -57,14 +59,8 @@ export default function RegisterPage() {
         phone: form.phone || undefined,
         role: form.role,
       });
-      try {
-        await notificationsApi.create(
-          'Welcome to Dovi!',
-          'Your account has been successfully created. Enjoy shopping with us.',
-          'SUCCESS'
-        );
-      } catch (e) {}
-      setSuccess(true);
+      toast.success(`Welcome to Dovi, ${createdUser.first_name || 'Account created'}!`);
+      navigate(from && from !== '/' ? from : '/', { replace: true });
     } catch (err) {
       console.error('[RegisterPage] Caught error:', err);
       setError(err as APIError);
@@ -72,28 +68,6 @@ export default function RegisterPage() {
       setIsSubmitting(false);
     }
   };
-
-  if (success) {
-    return (
-      <div className="auth-page">
-        <div className="auth-card">
-          <div className="auth-card__header">
-            <h1 className="auth-card__title">Check your email</h1>
-            <p className="auth-card__subtitle">
-              We&apos;ve sent a verification link to <strong>{form.email}</strong>.
-              Please verify your email to continue.
-            </p>
-          </div>
-          <div className="auth-card__footer">
-            Already verified?{' '}
-            <button className="auth-card__link" onClick={() => navigate('/login')}>
-              Sign in
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="auth-page">

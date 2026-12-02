@@ -370,31 +370,39 @@ export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
   pendingProductsFetch = (async () => {
     await syncHomepagePlacementsFromServer().catch(() => { });
 
-    // 3. Single bounded initial fetch (page 1, page_size 24) — avoids multi-roundtrip 40s freeze
+    // 3. Fetch complete product list cleanly (100/page fetches entire catalog in a single request)
     try {
       let pageData: any = null;
       try {
-        const { data } = await apiClient.get('/api/v1/products/', { params: { page: 1, page_size: 24 } });
+        const { data } = await apiClient.get('/api/v1/products/', { params: { page: 1, page_size: 100 } });
         pageData = data;
       } catch (pageErr: any) {
         lastProductsFailureTime = Date.now();
         console.warn('Initial product page fetch failed, falling back to cache:', pageErr?.message || pageErr);
       }
 
-      const rawList: any[] = pageData ? (Array.isArray(pageData) ? pageData : pageData?.results || []) : [];
+      if (pageData) {
+        const collected: any[] = [];
+        const rawList: any[] = Array.isArray(pageData) ? pageData : pageData?.results || [];
+        collected.push(...rawList);
 
-      // Always merge API results with SEED_RAW_PRODUCTS baseline so catalogue is never truncated
-      const combinedRawMap = new Map<string, any>();
-      (SEED_RAW_PRODUCTS || []).forEach((p: any) => {
-        if (p && p.id) combinedRawMap.set(p.id, p);
-      });
-      rawList.forEach((p: any) => {
-        if (p && p.id) combinedRawMap.set(p.id, p);
-      });
-      const mergedRawList = Array.from(combinedRawMap.values());
+        let nextPage = 2;
+        let hasMore = Boolean(pageData?.next);
+        while (hasMore && nextPage <= 10) {
+          const { data: nextData } = await apiClient.get('/api/v1/products/', { params: { page: nextPage, page_size: 100 } });
+          const nextList: any[] = Array.isArray(nextData) ? nextData : nextData?.results || [];
+          if (nextList.length === 0) break;
+          collected.push(...nextList);
+          hasMore = Boolean(nextData?.next);
+          nextPage++;
+        }
 
-      if (mergedRawList.length > 0) {
-        const normalized = mergedRawList
+        const dedupedMap = new Map<string, any>();
+        collected.forEach((p: any) => {
+          if (p && p.id) dedupedMap.set(p.id, p);
+        });
+
+        const normalized = Array.from(dedupedMap.values())
           .filter((p: any) => {
             if (!p) return false;
             if (deletedIds.includes(p.id)) return false;
@@ -411,47 +419,6 @@ export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
           sessionStorage.setItem('dovi_real_products_cache_time', String(lastProductsFetchTime));
           localStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
         } catch { }
-
-        // 4. Progressive non-blocking background prefetch for all remaining pages
-        const totalCount = typeof pageData?.count === 'number' ? pageData.count : rawList.length;
-        if (pageData?.next && totalCount > 24) {
-          setTimeout(async () => {
-            try {
-              let nextP = 2;
-              let more = true;
-              const extendedMap = new Map<string, any>();
-              (inMemoryProductsCache || normalized).forEach((p) => extendedMap.set(p.id, p));
-
-              while (more) {
-                const { data: pData } = await apiClient.get('/api/v1/products/', { params: { page: nextP, page_size: 24 } });
-                const pList: any[] = Array.isArray(pData) ? pData : pData?.results || [];
-                if (pList.length === 0) {
-                  more = false;
-                  break;
-                }
-                pList.forEach((p) => {
-                  if (!deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED') {
-                    extendedMap.set(p.id, normalizeBackendProductToSummary(p));
-                  }
-                });
-                more = Boolean(pData?.next);
-                nextP++;
-              }
-
-              const extendedList = Array.from(extendedMap.values());
-              inMemoryProductsCache = extendedList;
-              lastProductsFetchTime = Date.now();
-              try {
-                sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(extendedList));
-                sessionStorage.setItem('dovi_real_products_cache_time', String(lastProductsFetchTime));
-                localStorage.setItem('dovi_real_products_cache', JSON.stringify(extendedList));
-                if (typeof window !== 'undefined') {
-                  window.dispatchEvent(new CustomEvent('dovi-products-updated'));
-                }
-              } catch { }
-            } catch { }
-          }, 1000);
-        }
 
         return normalized;
       }

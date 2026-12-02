@@ -9,7 +9,7 @@ import React, {
 import { authApi } from '@/api/auth';
 import { notificationsApi } from '@/api/notifications';
 import { tokenStore } from '@/api/client';
-import type { LoginRequest, User } from '@/types';
+import type { LoginRequest, RegisterRequest, AuthTokens, User } from '@/types';
 
 // ============================================================
 // Shape of AuthContext
@@ -19,6 +19,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (credentials: LoginRequest) => Promise<User>;
+  register: (payload: RegisterRequest) => Promise<User>;
   loginWithGoogle: (idToken: string, role?: 'BUYER' | 'VENDOR') => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -139,47 +140,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(interval);
   }, [user]);
 
+  const applyAuthSession = useCallback(
+    async (
+      tokens: AuthTokens,
+      authenticatedUser: User,
+      notifTitle = 'Welcome Back!',
+      notifBody = 'We are glad to see you again. Explore our latest deals today.',
+      notifType: 'INFO' | 'SUCCESS' = 'INFO'
+    ): Promise<User> => {
+      tokenStore.set(tokens.access);
+      if (tokens.refresh) {
+        tokenStore.setRefresh(tokens.refresh);
+      }
+      tokenStore.setUser(authenticatedUser);
+      setUser(authenticatedUser);
+      try {
+        await notificationsApi.create(notifTitle, notifBody, notifType);
+      } catch {}
+      return authenticatedUser;
+    },
+    []
+  );
+
   // ----------------------------------------------------------
   // login()
   // ----------------------------------------------------------
-  const login = useCallback(async (credentials: LoginRequest): Promise<User> => {
-    const result = await authApi.login(credentials);
-    tokenStore.set(result.tokens.access);
-    if (result.tokens.refresh) {
-      tokenStore.setRefresh(result.tokens.refresh);
-    }
-    tokenStore.setUser(result.user);
-    setUser(result.user);
-    try {
-      await notificationsApi.create(
-        'Welcome Back!',
-        'We are glad to see you again. Explore our latest deals today.',
-        'INFO'
+  const login = useCallback(
+    async (credentials: LoginRequest): Promise<User> => {
+      const result = await authApi.login(credentials);
+      return applyAuthSession(result.tokens, result.user);
+    },
+    [applyAuthSession]
+  );
+
+  // ----------------------------------------------------------
+  // register() — creates account and immediately logs the user in
+  // ----------------------------------------------------------
+  const register = useCallback(
+    async (payload: RegisterRequest): Promise<User> => {
+      const result = await authApi.register(payload);
+      return applyAuthSession(
+        result.tokens,
+        result.user,
+        'Welcome to Dovi!',
+        'Your account has been successfully created. Enjoy shopping with us.',
+        'SUCCESS'
       );
-    } catch (e) {}
-    return result.user;
-  }, []);
+    },
+    [applyAuthSession]
+  );
 
   // ----------------------------------------------------------
   // loginWithGoogle()
   // ----------------------------------------------------------
-  const loginWithGoogle = useCallback(async (idToken: string, role?: 'BUYER' | 'VENDOR'): Promise<User> => {
-    const result = await authApi.googleAuth({ id_token: idToken, role });
-    tokenStore.set(result.tokens.access);
-    if (result.tokens.refresh) {
-      tokenStore.setRefresh(result.tokens.refresh);
-    }
-    tokenStore.setUser(result.user);
-    setUser(result.user);
-    try {
-      await notificationsApi.create(
-        'Welcome Back!',
-        'We are glad to see you again. Explore our latest deals today.',
-        'INFO'
-      );
-    } catch (e) {}
-    return result.user;
-  }, []);
+  const loginWithGoogle = useCallback(
+    async (idToken: string, role?: 'BUYER' | 'VENDOR'): Promise<User> => {
+      const result = await authApi.googleAuth({ id_token: idToken, role });
+      return applyAuthSession(result.tokens, result.user);
+    },
+    [applyAuthSession]
+  );
 
   // ----------------------------------------------------------
   // logout()
@@ -206,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated: user !== null,
     isLoading,
     login,
+    register,
     loginWithGoogle,
     logout,
     refreshUser,

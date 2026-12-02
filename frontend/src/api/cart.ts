@@ -37,6 +37,7 @@ export const cartApi = {
 
       await apiClient.post('/api/v1/cart/items/', {
         variant,
+        product_id: prodId,
         quantity: payload.quantity || 1,
       });
 

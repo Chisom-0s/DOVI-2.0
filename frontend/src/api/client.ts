@@ -276,17 +276,21 @@ export function normalizeApiError(error: unknown): APIError {
       let data = error.response.data as Record<string, unknown> | null;
       const status = error.response.status;
       const requestUrl = error.config?.url || '';
-      const isAuthEndpoint = requestUrl.includes('/auth/login/') || requestUrl.includes('/auth/token/');
+      const isLoginEndpoint =
+        requestUrl.includes('/auth/login/') ||
+        requestUrl.includes('/auth/token/') ||
+        requestUrl.includes('/auth/google/');
 
-      // Wrong credentials check: 400/401 on login endpoints or explicit invalid credential messages
+      // Wrong credentials check: strictly on login endpoints so registration/reset validation errors surface accurately
       const isCredentialError =
-        (isAuthEndpoint && (status === 400 || status === 401 || status === 403)) ||
-        (data &&
+        (isLoginEndpoint && (status === 400 || status === 401 || status === 403)) ||
+        (isLoginEndpoint &&
+          data &&
           typeof data === 'object' &&
           Boolean(
             JSON.stringify(data)
               .toLowerCase()
-              .match(/(credentials|password|username|no active account|unable to log in|invalid email or password)/i)
+              .match(/(credentials|no active account|unable to log in|invalid email or password)/i)
           ));
 
       if (isCredentialError) {

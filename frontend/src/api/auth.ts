@@ -56,17 +56,13 @@ export const authApi = {
     }
   },
 
-  register: async (payload: RegisterRequest): Promise<{ message: string }> => {
+  register: async (payload: RegisterRequest): Promise<{ tokens: AuthTokens; user: User }> => {
     try {
       const { data } = await apiClient.post('/api/v1/auth/register/', payload);
       syncNewUserLocally(payload);
       return data;
-    } catch (err: any) {
-      if (err?.response?.status === 400 || err?.status === 400 || err?.code === 'EMAIL_EXISTS') {
-        throw normalizeApiError(err);
-      }
-      syncNewUserLocally(payload);
-      return { message: 'Registration successful. Please verify your email.' };
+    } catch (err) {
+      throw normalizeApiError(err);
     }
   },
 

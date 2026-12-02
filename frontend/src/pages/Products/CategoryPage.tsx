@@ -61,6 +61,7 @@ export default function CategoryPage() {
       const prodRes = await productsApi.list({
         category: mainCat ? mainCat.slug : subParentCat ? subParentCat.slug : slug,
         subcategory: subcategoryParam || (subCat ? subCat.slug : undefined),
+        page_size: 100,
       });
       setProducts(prodRes.results);
     } catch (err: any) {

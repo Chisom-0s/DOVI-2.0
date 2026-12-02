@@ -130,11 +130,12 @@ export function normalizeCart(raw: any): Cart {
     const matchedProduct = findKnownProduct(varId, prodName, givenProdId);
 
     const effectiveProdId = matchedProduct?.id || givenProdId || '';
-    const effectiveImg = 
-      item.image_url || 
-      matchedProduct?.primary_image_url || 
-      matchedProduct?.image_url || 
-      (typeof item.product === 'object' ? (item.product?.primary_image_url || item.product?.image_url) : null) || 
+    const effectiveImg =
+      item.primary_image_url ||
+      item.image_url ||
+      matchedProduct?.primary_image_url ||
+      matchedProduct?.image_url ||
+      (typeof item.product === 'object' ? (item.product?.primary_image_url || item.product?.image_url) : null) ||
       null;
     const effectiveDisplayName = prodName || matchedProduct?.name || 'Product';
 
@@ -243,13 +244,46 @@ export function normalizeCart(raw: any): Cart {
   return {
     id: raw.id || 'cart',
     items,
-    item_count: raw.item_count ?? count,
+    item_count: count,
     subtotal,
     delivery_estimate: delivery ? String(delivery) : null,
     total,
     is_valid: raw.is_valid !== undefined ? Boolean(raw.is_valid) : items.length > 0,
     validation_errors: raw.validation_errors || [],
   };
+}
+
+const AUTH_CART_CACHE_PREFIX = 'dovi_auth_cart_cache_';
+
+function loadAuthCachedCart(userId?: string | null): Cart | null {
+  if (!userId || typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(`${AUTH_CART_CACHE_PREFIX}${userId}`);
+    if (raw) {
+      return normalizeCart(JSON.parse(raw));
+    }
+  } catch {}
+  return null;
+}
+
+function saveAuthCachedCart(userId: string | null | undefined, cartData: Cart): void {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    sessionStorage.setItem(`${AUTH_CART_CACHE_PREFIX}${userId}`, JSON.stringify(cartData));
+  } catch {}
+}
+
+function clearAuthCachedCart(userId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (userId) {
+      sessionStorage.removeItem(`${AUTH_CART_CACHE_PREFIX}${userId}`);
+    } else {
+      Object.keys(sessionStorage).forEach((k) => {
+        if (k.startsWith(AUTH_CART_CACHE_PREFIX)) sessionStorage.removeItem(k);
+      });
+    }
+  } catch {}
 }
 
 function loadGuestCart(): Cart {
@@ -310,8 +344,13 @@ const CartContext = createContext<CartContextValue | null>(null);
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const syncDebounceTimers = useRef<Map<string, any>>(new Map());
   const { user } = useAuth();
-  const [cart, setCart] = useState<Cart>(() => loadGuestCart());
+  const userId = user?.id || null;
+  const [cart, setCart] = useState<Cart>(() => loadAuthCachedCart(userId) || loadGuestCart());
   const [isLoading, setIsLoading] = useState(false);
+  const cartRef = useRef<Cart>(cart);
+  cartRef.current = cart;
+  const mutationVersionRef = useRef(0);
+  const refreshSeqRef = useRef(0);
 
   // Selective Checkout State
   const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(() => {
@@ -325,13 +364,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     return new Set<string>();
   });
 
-  // Keep selection synchronized when items enter/leave cart
+  // Keep selection synchronized when items enter/leave cart (never wipe during loading)
   useEffect(() => {
     if (!cart?.items || cart.items.length === 0) {
-      setSelectedItemIds(new Set());
-      try {
-        localStorage.removeItem(SELECTED_CART_ITEMS_KEY);
-      } catch {}
+      if (!isLoading) {
+        setSelectedItemIds(new Set());
+        try {
+          localStorage.removeItem(SELECTED_CART_ITEMS_KEY);
+        } catch {}
+      }
       return;
     }
 
@@ -349,12 +390,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       for (const id of prev) {
         if (currentCartIds.has(id)) next.add(id);
       }
+      if (next.size === 0 && currentCartIds.size > 0) {
+        for (const id of currentCartIds) next.add(id);
+      }
       try {
         localStorage.setItem(SELECTED_CART_ITEMS_KEY, JSON.stringify(Array.from(next)));
       } catch {}
       return next;
     });
-  }, [cart?.items]);
+  }, [cart?.items, isLoading]);
 
   const toggleSelectItem = useCallback((itemId: string) => {
     setSelectedItemIds(prev => {
@@ -432,6 +476,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const removePurchasedItems = useCallback(async (purchasedItemIds: string[]) => {
     if (!purchasedItemIds || purchasedItemIds.length === 0) return;
+    mutationVersionRef.current += 1;
     const purchasedSet = new Set(purchasedItemIds);
 
     // 1. Optimistically update local cart state immediately
@@ -439,6 +484,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const remainingItems = prev.items.filter(i => !purchasedSet.has(i.id));
       const nextCart = normalizeCart({ ...prev, items: remainingItems });
       saveGuestCart(nextCart);
+      if (userId) saveAuthCachedCart(userId, nextCart);
       return nextCart;
     });
 
@@ -466,14 +512,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   // Fetch / Sync cart
   const refreshCart = useCallback(async () => {
-    if (!user) {
+    if (!userId) {
+      clearAuthCachedCart();
       const guest = loadGuestCart();
       setCart(guest);
       return;
     }
 
-    // Only set full loading state on first mount if we don't have any items rendered
-    if (cart.items.length === 0) setIsLoading(true);
+    const mySeq = ++refreshSeqRef.current;
+    const startMutationVersion = mutationVersionRef.current;
+
+    // Only set loading state when no items are currently rendered (use ref to avoid stale closure)
+    if (cartRef.current.items.length === 0) setIsLoading(true);
     try {
       // 1. If we have any items in guest storage, attempt to merge valid UUID items into backend
       const guest = loadGuestCart();
@@ -505,8 +555,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       // 2. Fetch authoritative cart from backend
       const data = await cartApi.get();
+      // Ignore stale GET responses if a newer refresh or cart mutation happened while in-flight
+      if (mySeq !== refreshSeqRef.current || startMutationVersion !== mutationVersionRef.current) {
+        return;
+      }
+
       const backendCart = normalizeCart(data);
       const remainingLocal = loadGuestCart().items;
+      let finalCart = backendCart;
       if (remainingLocal.length > 0) {
         const mergedItems = [...backendCart.items];
         const getVariantId = (v: any) => (typeof v === 'object' && v !== null ? v.id : v);
@@ -521,16 +577,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             mergedItems.push(locItem);
           }
         }
-        setCart(normalizeCart({ ...backendCart, items: mergedItems }));
-      } else {
-        setCart(backendCart);
+        finalCart = normalizeCart({ ...backendCart, items: mergedItems });
       }
+      setCart(finalCart);
+      saveAuthCachedCart(userId, finalCart);
     } catch (err) {
       console.error('Failed to sync backend cart:', err);
     } finally {
-      setIsLoading(false);
+      if (mySeq === refreshSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [user]);
+  }, [userId]);
 
   // Initial load & user change listener
   useEffect(() => {
@@ -617,7 +675,24 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         : `guest_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
       // Snapshot for optimistic rollback if backend fails
-      const previousCart = cart;
+      const previousCart = cartRef.current;
+      mutationVersionRef.current += 1;
+
+      const optimisticEntry: CartItem = {
+        id: tempId,
+        product: productObj || { id: productId, name: effectiveName, price: effectivePrice },
+        product_id: productId,
+        product_name: effectiveName,
+        variant: variantId ? ({ id: variantId, name: variantName || 'Standard', sku: 'SKU' } as any) : null,
+        variant_name: variantName,
+        quantity,
+        price: effectivePrice,
+        unit_price: effectivePrice,
+        line_total: (unitNum * quantity).toFixed(2),
+        available_stock: productObj?.stock_quantity ?? 10,
+        is_in_stock: true,
+        image_url: effectiveImg,
+      };
 
       // 1. IMMEDIATE OPTIMISTIC STATE UPDATE (0ms latency — instant visual feedback)
       setCart(prev => {
@@ -637,22 +712,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             line_total: (unitNum * newQty).toFixed(2),
           };
         } else {
-          nextItems.push({
-            id: tempId,
-            product: productObj || { id: productId, name: effectiveName, price: effectivePrice },
-            product_name: effectiveName,
-            variant: variantId ? ({ id: variantId, name: variantName || 'Standard', sku: 'SKU' } as any) : null,
-            variant_name: variantName,
-            quantity,
-            price: effectivePrice,
-            unit_price: effectivePrice,
-            line_total: (unitNum * quantity).toFixed(2),
-            available_stock: productObj?.stock_quantity ?? 10,
-            is_in_stock: true,
-            image_url: effectiveImg,
-          });
+          nextItems.push(optimisticEntry);
         }
-        return normalizeCart({ ...prev, items: nextItems });
+        const nextCart = normalizeCart({ ...prev, items: nextItems });
+        if (userId) saveAuthCachedCart(userId, nextCart);
+        return nextCart;
       });
 
       // 2. Synchronize guest storage if guest / mock product
@@ -666,20 +730,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (existingIdx >= 0) {
           currentGuest.items[existingIdx].quantity += quantity;
         } else {
-          currentGuest.items.push({
-            id: tempId,
-            product: productObj || { id: productId, name: effectiveName, price: effectivePrice },
-            product_name: effectiveName,
-            variant: variantId ? ({ id: variantId, name: variantName || 'Standard', sku: 'SKU' } as any) : null,
-            variant_name: variantName,
-            quantity,
-            price: effectivePrice,
-            unit_price: effectivePrice,
-            line_total: String((unitNum * quantity).toFixed(2)),
-            available_stock: productObj?.stock_quantity ?? 10,
-            is_in_stock: true,
-            image_url: effectiveImg,
-          });
+          currentGuest.items.push(optimisticEntry);
         }
         saveGuestCart(currentGuest);
       }
@@ -692,8 +743,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             variant_id: variantId,
             quantity,
           });
+          mutationVersionRef.current += 1;
           const normalized = normalizeCart(updated);
           const remainingLocal = loadGuestCart().items;
+          let nextCart = normalized;
           if (remainingLocal.length > 0) {
             const merged = [...normalized.items];
             for (const loc of remainingLocal) {
@@ -701,17 +754,25 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
                 merged.push(loc);
               }
             }
-            setCart(normalizeCart({ ...normalized, items: merged }));
-          } else {
-            setCart(normalized);
+            nextCart = normalizeCart({ ...normalized, items: merged });
           }
+          setCart(nextCart);
+          saveAuthCachedCart(userId, nextCart);
         } catch (err: any) {
-          console.warn('Backend cart addition failed, smoothly maintaining client cart:', err);
-          if (err?.response?.status === 400 || err?.response?.status === 409) {
+          const status = err?.response?.status ?? err?.status;
+          if (status === 400 || status === 404 || status === 409) {
             setCart(previousCart);
+            saveAuthCachedCart(userId, previousCart);
             toast.error(err?.response?.data?.detail || err?.message || 'Could not add to cart.');
             throw err;
           }
+          // Transient offline/rate-limit: keep item safely persisted locally so refresh/navigation preserves it
+          const currentGuest = loadGuestCart();
+          if (!currentGuest.items.some(i => i.product?.id === productId || i.product_id === productId)) {
+            currentGuest.items.push(optimisticEntry);
+            saveGuestCart(currentGuest);
+          }
+          console.warn('Backend cart addition temporarily unavailable, saved locally:', err);
         }
       }
 
@@ -739,7 +800,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Snapshot for optimistic rollback if backend rejects
-      const previousCart = cart;
+      const previousCart = cartRef.current;
+      mutationVersionRef.current += 1;
 
       // 1. Immediate optimistic UI state update (0ms perceived latency!)
       setCart(prev => {
@@ -752,7 +814,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             line_total: (unit * quantity).toFixed(2),
           };
         });
-        return normalizeCart({ ...prev, items: updatedItems });
+        const nextCart = normalizeCart({ ...prev, items: updatedItems });
+        if (userId) saveAuthCachedCart(userId, nextCart);
+        return nextCart;
       });
 
       const isGuestItem = itemId.startsWith('guest_') || itemId.startsWith('temp_') || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId);
@@ -778,31 +842,38 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         syncDebounceTimers.current.delete(itemId);
         try {
           const updated = await cartApi.updateItem(itemId, quantity);
+          mutationVersionRef.current += 1;
           const normalized = normalizeCart(updated);
           const remainingLocal = loadGuestCart().items;
-          if (remainingLocal.length > 0) {
-            setCart(normalizeCart({ ...normalized, items: [...normalized.items, ...remainingLocal] }));
-          } else {
-            setCart(normalized);
-          }
+          const nextCart = remainingLocal.length > 0
+            ? normalizeCart({ ...normalized, items: [...normalized.items, ...remainingLocal] })
+            : normalized;
+          setCart(nextCart);
+          saveAuthCachedCart(userId, nextCart);
         } catch (err: any) {
           console.error('Failed to sync cart item quantity with server:', err);
           setCart(previousCart);
+          saveAuthCachedCart(userId, previousCart);
           toast.error(err?.message || 'Could not update quantity. Please try again.');
         }
       }, 250);
 
       syncDebounceTimers.current.set(itemId, timer);
     },
-    [cart, user]
+    [cart, user, userId]
   );
 
   const removeItem = useCallback(
     async (itemId: string) => {
-      const previousCart = cart;
+      const previousCart = cartRef.current;
+      mutationVersionRef.current += 1;
 
       // 1. Immediate optimistic UI update (0ms latency)
-      setCart(prev => normalizeCart({ ...prev, items: prev.items.filter(it => it.id !== itemId) }));
+      setCart(prev => {
+        const nextCart = normalizeCart({ ...prev, items: prev.items.filter(it => it.id !== itemId) });
+        if (userId) saveAuthCachedCart(userId, nextCart);
+        return nextCart;
+      });
 
       const isGuestItem = itemId.startsWith('guest_') || itemId.startsWith('temp_') || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId);
 
@@ -815,25 +886,29 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const updated = await cartApi.removeItem(itemId);
+        mutationVersionRef.current += 1;
         const normalized = normalizeCart(updated);
         const remainingLocal = loadGuestCart().items;
-        if (remainingLocal.length > 0) {
-          setCart(normalizeCart({ ...normalized, items: [...normalized.items, ...remainingLocal] }));
-        } else {
-          setCart(normalized);
-        }
+        const nextCart = remainingLocal.length > 0
+          ? normalizeCart({ ...normalized, items: [...normalized.items, ...remainingLocal] })
+          : normalized;
+        setCart(nextCart);
+        saveAuthCachedCart(userId, nextCart);
       } catch (err) {
         console.error('Failed to remove cart item:', err);
         setCart(previousCart);
+        saveAuthCachedCart(userId, previousCart);
         toast.error('Could not remove item.');
       }
     },
-    [cart, user]
+    [user, userId]
   );
 
   const clearCart = useCallback(async () => {
+    mutationVersionRef.current += 1;
     setIsLoading(true);
     localStorage.removeItem(GUEST_CART_KEY);
+    clearAuthCachedCart(userId);
 
     if (user) {
       try {
@@ -852,22 +927,39 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setCart(normalizeCart(null));
     window.dispatchEvent(new CustomEvent('cart:updated'));
     setIsLoading(false);
-  }, [user]);
+  }, [user, userId]);
 
   const validateCart = useCallback(async (): Promise<Cart | null> => {
     if (!user) {
       return loadGuestCart();
     }
+    const startMutationVersion = mutationVersionRef.current;
     try {
       const data = await cartApi.validate();
+      if (startMutationVersion !== mutationVersionRef.current) {
+        return cartRef.current;
+      }
       const normalized = normalizeCart(data);
-      setCart(normalized);
-      return normalized;
+      const remainingLocal = loadGuestCart().items;
+      let finalCart = normalized;
+      if (remainingLocal.length > 0) {
+        const merged = [...normalized.items];
+        const getVariantId = (v: any) => (typeof v === 'object' && v !== null ? v.id : v);
+        for (const loc of remainingLocal) {
+          if (!merged.some(m => m.id === loc.id || (m.product?.id === loc.product?.id && getVariantId(m.variant) === getVariantId(loc.variant)))) {
+            merged.push(loc);
+          }
+        }
+        finalCart = normalizeCart({ ...normalized, items: merged });
+      }
+      setCart(finalCart);
+      saveAuthCachedCart(userId, finalCart);
+      return finalCart;
     } catch (err) {
       console.warn('Failed to validate cart from API, keeping current cart:', err);
-      return null;
+      return cartRef.current;
     }
-  }, [user]);
+  }, [user, userId]);
 
   const itemCount = useMemo(() => {
     if (!cart || !Array.isArray(cart.items)) return 0;

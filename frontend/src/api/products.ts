@@ -308,26 +308,27 @@ export const productsApi = {
     }
 
     const mergedMap = new Map<string, ProductSummary>();
-    // Baseline from authoritative live seed so initial view has accurate inventory
-    (SEED_REAL_PRODUCTS || []).forEach((p) => mergedMap.set(p.id, p));
-    (list || []).forEach((p) => mergedMap.set(p.id, p));
+    if (Array.isArray(list) && list.length > 0) {
+      list.forEach((p) => mergedMap.set(p.id, p));
+    } else {
+      (SEED_REAL_PRODUCTS || []).forEach((p) => mergedMap.set(p.id, p));
+    }
 
-    // 2. True SWR Background Revalidation: Fetch live data from backend across ALL pages
+    // 2. True SWR Background Revalidation: Fetch complete live catalogue cleanly using page_size=100
     const now = Date.now();
     const lastSyncTime = Number(sessionStorage.getItem('dovi_real_products_cache_time') || '0');
-    const isStale = now - lastSyncTime > 15000; // 15 seconds SWR revalidation threshold
+    const isStale = now - lastSyncTime > 60000; // 60s SWR revalidation threshold
 
     if (isStale || mergedMap.size === 0) {
-      // Trigger background progressive fetch without blocking initial UI render
       (async () => {
         try {
           let currentPage = 1;
           let hasMore = true;
           const liveMap = new Map<string, ProductSummary>();
 
-          while (hasMore) {
+          while (hasMore && currentPage <= 10) {
             const { data: pageData } = await apiClient.get('/api/v1/products/', {
-              params: { page: currentPage, page_size: 24 }
+              params: { page: currentPage, page_size: 100 }
             });
             const rawList: any[] = pageData ? (Array.isArray(pageData) ? pageData : pageData?.results || []) : [];
             if (rawList.length === 0) {
