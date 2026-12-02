@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAdminAuth } from '@/contexts/AdminAuthContext';
 import { adminApi } from '@/api/admin';
+import { ApiErrorMessage } from '@/components/common/ApiErrorMessage';
 import {
   PRIMARY_DISPATCH_ORIGIN,
   PARCEL_CLASSIFICATION_LABELS,
@@ -22,6 +23,7 @@ import {
   type EvaluableOrderItem,
 } from '@/services/deliveryPricingService';
 import type {
+  APIError,
   DeliveryRoute,
   DeliveryRateChangeRecord,
   ParcelClassification,
@@ -58,6 +60,8 @@ export const DeliveryManagementPage: React.FC = () => {
   const [routes, setRoutes] = useState<DeliveryRoute[]>([]);
   const [rateHistory, setRateHistory] = useState<DeliveryRateChangeRecord[]>([]);
   const [products, setProducts] = useState<ProductSummary[]>([]);
+  const [loadingDelivery, setLoadingDelivery] = useState(false);
+  const [deliveryError, setDeliveryError] = useState<APIError | null>(null);
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [stateFilter, setStateFilter] = useState<string>('ALL');
@@ -122,28 +126,53 @@ export const DeliveryManagementPage: React.FC = () => {
     role: user?.role || 'ADMIN',
   };
 
-  const loadDeliveryData = useCallback(async () => {
-    await syncDeliveryStoreFromServer();
-    setRoutes(listDeliveryRoutes(true));
-    setRateHistory(listRateChangeHistory());
+  const loadDeliveryData = useCallback(async (): Promise<boolean> => {
+    setLoadingDelivery(true);
+    setDeliveryError(null);
+    try {
+      await syncDeliveryStoreFromServer();
+      setRoutes(listDeliveryRoutes(true));
+      setRateHistory(listRateChangeHistory());
+      return true;
+    } catch (err: any) {
+      const normalized = err as APIError;
+      setDeliveryError(normalized);
+      toast.error(normalized?.message || 'Failed to load delivery routes.');
+      return false;
+    } finally {
+      setLoadingDelivery(false);
+    }
   }, []);
 
-  const loadProductsCatalog = useCallback(async () => {
+  const loadProductsCatalog = useCallback(async (): Promise<boolean> => {
     setLoadingProducts(true);
     try {
       const items = await adminApi.listAllProducts();
       setProducts(items || []);
-    } catch {
-      // Ignore error
+      return true;
+    } catch (err: any) {
+      const normalized = err as APIError;
+      setDeliveryError((prev) => prev || normalized);
+      return false;
     } finally {
       setLoadingProducts(false);
     }
   }, []);
 
+  const refreshAllData = useCallback(
+    async (notifyOnSuccess = false) => {
+      const deliveryOk = await loadDeliveryData();
+      const productsOk = await loadProductsCatalog();
+      if (notifyOnSuccess && deliveryOk && productsOk) {
+        toast.success('Refreshed delivery routes & rate history.');
+      }
+    },
+    [loadDeliveryData, loadProductsCatalog]
+  );
+
   useEffect(() => {
-    void loadDeliveryData();
-    void loadProductsCatalog();
-  }, [loadDeliveryData, loadProductsCatalog]);
+    void refreshAllData(false);
+  }, [refreshAllData]);
 
   useEffect(() => {
     if (activeTab === 'simulator') {
@@ -419,10 +448,9 @@ export const DeliveryManagementPage: React.FC = () => {
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <button
             type="button"
+            disabled={loadingDelivery}
             onClick={() => {
-              void loadDeliveryData();
-              void loadProductsCatalog();
-              toast.success('Refreshed delivery routes & rate history.');
+              void refreshAllData(true);
             }}
             style={{
               display: 'inline-flex',
@@ -435,10 +463,11 @@ export const DeliveryManagementPage: React.FC = () => {
               color: '#374151',
               fontWeight: 600,
               fontSize: '13px',
-              cursor: 'pointer',
+              cursor: loadingDelivery ? 'not-allowed' : 'pointer',
+              opacity: loadingDelivery ? 0.65 : 1,
             }}
           >
-            ↻ Refresh
+            {loadingDelivery ? 'Refreshing...' : '↻ Refresh'}
           </button>
           <button
             type="button"
@@ -462,6 +491,12 @@ export const DeliveryManagementPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <ApiErrorMessage
+        error={deliveryError}
+        onRetry={() => refreshAllData(false)}
+        style={{ marginBottom: '20px' }}
+      />
 
       {/* Summary Cards */}
       <div

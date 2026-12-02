@@ -342,7 +342,13 @@ export function normalizeApiError(error: unknown): APIError {
         }
       }
 
-      // If status code is 5xx or server had no parseable response body
+      if (status === 429) {
+        return {
+          error: true,
+          message: 'Too many requests or edge rate-limiting on backend. Please wait a moment and retry.',
+          code: 'RATE_LIMITED',
+        };
+      }
       if (status >= 500) {
         return {
           error: true,

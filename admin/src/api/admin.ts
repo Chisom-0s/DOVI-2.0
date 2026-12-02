@@ -439,32 +439,31 @@ export const adminApi = {
       }
     };
 
-    const [
-      orders,
-      users,
-      vendors,
-      products,
-      refunds,
-      goals,
-      contributions,
-      payments,
-      deliveries,
-      serverOverview,
-    ] = await Promise.all([
-      loadAll('Orders', '/api/v1/orders/'),
-      loadAll('Users', '/api/v1/admin/users/'),
-      loadAll('Vendors', '/api/v1/admin/vendors/'),
-      loadAll('Products', '/api/v1/products/'),
-      loadAll('Refunds', '/api/v1/refunds/'),
-      loadAll('Save2Own goals', '/api/v1/admin/save2own/goals/'),
-      loadAll('Save2Own contributions', '/api/v1/admin/save2own/contributions/'),
-      loadAll('Payments', '/api/v1/admin/payments/'),
-      loadAll('Deliveries', '/api/v1/delivery/'),
-      apiClient
-        .get('/api/v1/admin/analytics/overview/')
-        .then((r) => r.data)
-        .catch(() => null),
-    ]);
+    const sourceSpecs: Array<[string, string]> = [
+      ['Orders', '/api/v1/orders/'],
+      ['Users', '/api/v1/admin/users/'],
+      ['Vendors', '/api/v1/admin/vendors/'],
+      ['Products', '/api/v1/products/'],
+      ['Refunds', '/api/v1/refunds/'],
+      ['Save2Own goals', '/api/v1/admin/save2own/goals/'],
+      ['Save2Own contributions', '/api/v1/admin/save2own/contributions/'],
+      ['Payments', '/api/v1/admin/payments/'],
+      ['Deliveries', '/api/v1/delivery/'],
+    ];
+
+    // Fetch in pairs instead of a 10-way burst to avoid saturating backend workers or edge rate limits.
+    const loaded: Array<any[] | null> = [];
+    for (let i = 0; i < sourceSpecs.length; i += 2) {
+      const batch = sourceSpecs.slice(i, i + 2);
+      const batchResults = await Promise.all(batch.map(([name, path]) => loadAll(name, path)));
+      loaded.push(...batchResults);
+    }
+
+    const [orders, users, vendors, products, refunds, goals, contributions, payments, deliveries] = loaded;
+    const serverOverview = await apiClient
+      .get('/api/v1/admin/analytics/overview/')
+      .then((r) => r.data)
+      .catch(() => null);
 
     if (orders === null && users === null) {
       throw normalizeApiError(

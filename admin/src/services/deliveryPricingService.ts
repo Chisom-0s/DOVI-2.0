@@ -206,11 +206,9 @@ function mapBackendRoute(r: any): DeliveryRoute {
  */
 export async function syncDeliveryStoreFromServer(): Promise<DeliveryStoreState> {
   try {
-    const [routesRes, historyRes, shipmentsRes] = await Promise.all([
-      apiClient.get('/api/v1/delivery/routes/'),
-      apiClient.get('/api/v1/delivery/rate-history/').catch(() => ({ data: [] })),
-      apiClient.get('/api/v1/delivery/shipments/').catch(() => ({ data: [] })),
-    ]);
+    const routesRes = await apiClient.get('/api/v1/delivery/routes/');
+    const historyRes = await apiClient.get('/api/v1/delivery/rate-history/').catch(() => ({ data: [] }));
+    const shipmentsRes = await apiClient.get('/api/v1/delivery/shipments/').catch(() => ({ data: [] }));
 
     const rawRoutes = Array.isArray(routesRes.data) ? routesRes.data : routesRes.data?.results || [];
     const routes: DeliveryRoute[] = rawRoutes.map(mapBackendRoute);
