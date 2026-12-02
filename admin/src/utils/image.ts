@@ -57,6 +57,12 @@ export function getProductFallbackImage(_product?: any): string {
   return CLEAN_PRODUCT_PLACEHOLDER;
 }
 
+export const R2_MEDIA_PROXY_PREFIX = '/r2-media';
+
+function buildR2ProxyPath(storageKey: string): string {
+  return `${R2_MEDIA_PROXY_PREFIX}/${storageKey.replace(/^\/+/, '')}`;
+}
+
 export function normalizeUrl(url: any): string | null {
   if (!url) return null;
 
@@ -73,14 +79,20 @@ export function normalizeUrl(url: any): string | null {
   }
 
   const isPresigned = /[?&](X-Amz-|AWSAccessKeyId=|Signature=)/i.test(trimmed);
+  if (trimmed.startsWith(`${R2_MEDIA_PROXY_PREFIX}/`)) {
+    return isPresigned ? trimmed.split('?')[0] : trimmed;
+  }
+
   const r2PublicDomain = import.meta.env.VITE_R2_PUBLIC_DOMAIN || 'pub-bea1ef75b06a40ca80bc2e2ce5c71fef.r2.dev';
   const cleanHost = r2PublicDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
   if (trimmed.includes('.r2.cloudflarestorage.com/')) {
     const parts = trimmed.split('.r2.cloudflarestorage.com/');
     if (parts[1]) {
-      const cleanPath = parts[1].split('?')[0].replace(/^[^/]+\//, '');
-      return `https://${cleanHost}/${cleanPath.replace(/^\/+/, '')}`;
+      const cleanPath = parts[1].split('?')[0].replace(/^[^/]+\//, '').replace(/^\/+/, '');
+      if (cleanPath) {
+        return buildR2ProxyPath(cleanPath);
+      }
     }
   }
 
@@ -88,24 +100,34 @@ export function normalizeUrl(url: any): string | null {
     const withoutQuery = trimmed.split('?')[0];
     const pathMatch = withoutQuery.match(/(?:dovi-media\/)?(product-images\/.+)$/i);
     if (pathMatch && pathMatch[1]) {
-      return `https://${cleanHost}/${pathMatch[1]}`;
+      return buildR2ProxyPath(pathMatch[1]);
     }
   }
 
   if (trimmed.includes(cleanHost) || /pub-[a-z0-9]+\.r2\.dev/i.test(trimmed)) {
-    return trimmed.split('?')[0];
+    const cleanNoQuery = trimmed.split('?')[0];
+    const hostMatch = cleanNoQuery.match(/^https?:\/\/[^/]+\/(.+)$/i);
+    if (hostMatch && hostMatch[1]) {
+      return buildR2ProxyPath(hostMatch[1]);
+    }
+    return cleanNoQuery;
   }
 
   if (trimmed.startsWith('product-images/') || trimmed.startsWith('/product-images/')) {
     const clean = trimmed.split('?')[0].replace(/^\/+/, '');
-    return `https://${cleanHost}/${clean}`;
+    return buildR2ProxyPath(clean);
   }
   if (trimmed.startsWith('dovi-media/product-images/') || trimmed.startsWith('/dovi-media/product-images/')) {
     const clean = trimmed.split('?')[0].replace(/^\/+/, '').replace(/^dovi-media\//, '');
-    return `https://${cleanHost}/${clean}`;
+    return buildR2ProxyPath(clean);
   }
 
-  if (trimmed.startsWith('/logo.jpg') || trimmed.startsWith('/assets/') || trimmed.startsWith('/favicon.')) {
+  if (
+    trimmed.startsWith('/logo.jpg') ||
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('/favicon.') ||
+    trimmed.startsWith('/images/')
+  ) {
     return trimmed;
   }
 

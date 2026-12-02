@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { normalizeUrl, getMediaProxyFallbackUrl } from '@/utils/image';
 
 export interface ItemImageLoaderProps {
   src?: string | null;
@@ -27,19 +28,28 @@ export function ItemImageLoader({
   onError,
   onLoad,
 }: ItemImageLoaderProps) {
-  const initialTarget = src || fallbackSrc || '';
-  const [currentSrc, setCurrentSrc] = useState<string>(initialTarget);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [hasError, setHasError] = useState<boolean>(false);
+  const candidates = useMemo(() => {
+    const normalizedPrimary = normalizeUrl(src) || (typeof src === 'string' ? src : null);
+    const apiProxyFallback = getMediaProxyFallbackUrl(normalizedPrimary);
+    const normalizedFallback = normalizeUrl(fallbackSrc) || (typeof fallbackSrc === 'string' ? fallbackSrc : null);
+    return [normalizedPrimary, apiProxyFallback, normalizedFallback].filter(
+      (u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx
+    );
+  }, [src, fallbackSrc]);
+
+  const [candidateIndex, setCandidateIndex] = useState<number>(0);
+  const [isLoading, setIsLoading] = useState<boolean>(candidates.length > 0);
+  const [hasError, setHasError] = useState<boolean>(candidates.length === 0);
   const imgRef = useRef<HTMLImageElement>(null);
 
-  // Sync state when src or fallbackSrc changes
+  const currentSrc = candidates[candidateIndex] || '';
+
+  // Reset candidate state when source props change
   useEffect(() => {
-    const nextTarget = src || fallbackSrc || '';
-    setCurrentSrc(nextTarget);
-    setHasError(false);
-    setIsLoading(true);
-  }, [src, fallbackSrc]);
+    setCandidateIndex(0);
+    setHasError(candidates.length === 0);
+    setIsLoading(candidates.length > 0);
+  }, [candidates]);
 
   // Synchronously verify if the image is already cached / completed
   useEffect(() => {
@@ -56,9 +66,8 @@ export function ItemImageLoader({
   };
 
   const handleImageError = () => {
-    if (fallbackSrc && currentSrc !== fallbackSrc) {
-      // Gracefully switch to fallback image instead of failing
-      setCurrentSrc(fallbackSrc);
+    if (candidateIndex + 1 < candidates.length) {
+      setCandidateIndex((prev) => prev + 1);
       setIsLoading(true);
     } else {
       setIsLoading(false);

@@ -660,7 +660,7 @@ export default function Save2OwnCreateGoalPage() {
             <div style={activeGoalProductRowStyles}>
               {activeProd?.primary_image_url ? (
                 <img
-                  src={activeProd.primary_image_url}
+                  src={getProductImageUrl(activeProd)}
                   alt={activeProd.name}
                   style={activeGoalThumbStyles}
                 />

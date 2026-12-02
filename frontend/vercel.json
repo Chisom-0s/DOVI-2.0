@@ -73,6 +73,19 @@
       ]
     },
     {
+      "source": "/r2-media/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "public, max-age=31536000, stale-while-revalidate=86400"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
@@ -83,6 +96,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/r2-media/:path*",
+      "destination": "https://pub-bea1ef75b06a40ca80bc2e2ce5c71fef.r2.dev/:path*"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"

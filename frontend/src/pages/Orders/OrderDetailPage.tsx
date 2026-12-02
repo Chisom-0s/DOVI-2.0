@@ -19,6 +19,7 @@ import type {
   ShipmentFulfillmentStatus,
 } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
+import { normalizeUrl } from '@/utils/image';
 
 const TIMELINE_KEY_STEPS: ShipmentFulfillmentStatus[] = [
   'ORDER_PLACED',
@@ -981,7 +982,7 @@ export default function OrderDetailPage() {
                       {shipment.items.map((item) => (
                         <div key={item.id} style={itemRowStyles}>
                           <img
-                            src={item.image_url || '/logo.jpg?v=2'}
+                            src={normalizeUrl(item.image_url) || '/logo.jpg?v=2'}
                             alt={item.product_name}
                             style={itemImgStyles}
                             onError={(e) => {
@@ -1085,7 +1086,7 @@ export default function OrderDetailPage() {
                     {group.items.map((item) => (
                       <div key={item.id} style={itemRowStyles}>
                         <img
-                          src={item.product.primary_image_url || '/logo.jpg?v=2'}
+                          src={normalizeUrl(item.product.primary_image_url) || '/logo.jpg?v=2'}
                           alt={item.product.name}
                           style={itemImgStyles}
                           onError={(e) => { (e.target as HTMLImageElement).src = '/logo.jpg?v=2'; }}
@@ -1123,7 +1124,7 @@ export default function OrderDetailPage() {
               {order.items.map((item) => (
                 <div key={item.id} style={itemRowStyles}>
                   <img
-                    src={item.product.primary_image_url || '/logo.jpg?v=2'}
+                    src={normalizeUrl(item.product.primary_image_url) || '/logo.jpg?v=2'}
                     alt={item.product.name}
                     style={itemImgStyles}
                     onError={(e) => { (e.target as HTMLImageElement).src = '/logo.jpg?v=2'; }}

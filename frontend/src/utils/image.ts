@@ -66,6 +66,20 @@ export function getProductFallbackImage(_product?: any): string {
   return CLEAN_PRODUCT_PLACEHOLDER;
 }
 
+export const R2_MEDIA_PROXY_PREFIX = '/r2-media';
+const PUBLIC_PROXY_MEDIA_PREFIXES = ['product-images/', 'banners/', 'categories/'];
+
+export function getMediaProxyFallbackUrl(url?: string | null): string | null {
+  if (!url || typeof url !== 'string') return null;
+  if (!url.startsWith(`${R2_MEDIA_PROXY_PREFIX}/`)) return null;
+  const key = url.slice(R2_MEDIA_PROXY_PREFIX.length + 1).split('?')[0].replace(/^\/+/, '');
+  if (!PUBLIC_PROXY_MEDIA_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+    return null;
+  }
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+  return apiBase ? `${apiBase}/api/v1/media/r2/${key}` : `/api/v1/media/r2/${key}`;
+}
+
 export function normalizeUrl(url: any): string | null {
   if (!url) return null;
 
@@ -86,7 +100,12 @@ export function normalizeUrl(url: any): string | null {
   // Detect presigned query strings (?X-Amz-... or ?AWSAccessKeyId=... or ?Signature=...)
   const isPresigned = /[?&](X-Amz-|AWSAccessKeyId=|Signature=)/i.test(trimmed);
 
-  // If a public R2 domain is configured via env (e.g. pub-xxxx.r2.dev or media.dovi.ng), rewrite private R2 S3 endpoints.
+  // Preserve already-proxied same-origin media paths
+  if (trimmed.startsWith(`${R2_MEDIA_PROXY_PREFIX}/`)) {
+    return isPresigned ? trimmed.split('?')[0] : trimmed;
+  }
+
+  // If a public R2 domain is configured via env (e.g. pub-xxxx.r2.dev or media.dovi.ng), normalize to same-origin proxy.
   const r2PublicDomain = import.meta.env.VITE_R2_PUBLIC_DOMAIN || 'pub-bea1ef75b06a40ca80bc2e2ce5c71fef.r2.dev';
   const cleanHost = r2PublicDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
@@ -94,8 +113,10 @@ export function normalizeUrl(url: any): string | null {
   if (trimmed.includes('.r2.cloudflarestorage.com/')) {
     const parts = trimmed.split('.r2.cloudflarestorage.com/');
     if (parts[1]) {
-      const cleanPath = parts[1].split('?')[0].replace(/^[^/]+\//, '');
-      return `https://${cleanHost}/${cleanPath.replace(/^\/+/, '')}`;
+      const cleanPath = parts[1].split('?')[0].replace(/^[^/]+\//, '').replace(/^\/+/, '');
+      if (cleanPath) {
+        return `${R2_PROXY_PATH(cleanPath)}`;
+      }
     }
   }
 
@@ -104,27 +125,37 @@ export function normalizeUrl(url: any): string | null {
     const withoutQuery = trimmed.split('?')[0];
     const pathMatch = withoutQuery.match(/(?:dovi-media\/)?(product-images\/.+)$/i);
     if (pathMatch && pathMatch[1]) {
-      return `https://${cleanHost}/${pathMatch[1]}`;
+      return `${R2_PROXY_PATH(pathMatch[1])}`;
     }
   }
 
-  // 3. Handle already public R2 dev domains or custom CDN domains
+  // 3. Handle public R2 dev domains or configured custom R2 host via same-origin CDN/API proxy
   if (trimmed.includes(cleanHost) || /pub-[a-z0-9]+\.r2\.dev/i.test(trimmed)) {
-    return trimmed.split('?')[0];
+    const cleanNoQuery = trimmed.split('?')[0];
+    const hostMatch = cleanNoQuery.match(/^https?:\/\/[^/]+\/(.+)$/i);
+    if (hostMatch && hostMatch[1]) {
+      return `${R2_PROXY_PATH(hostMatch[1])}`;
+    }
+    return cleanNoQuery;
   }
 
   // 4. Handle direct storage key paths
   if (trimmed.startsWith('product-images/') || trimmed.startsWith('/product-images/')) {
     const clean = trimmed.split('?')[0].replace(/^\/+/, '');
-    return `https://${cleanHost}/${clean}`;
+    return `${R2_PROXY_PATH(clean)}`;
   }
   if (trimmed.startsWith('dovi-media/product-images/') || trimmed.startsWith('/dovi-media/product-images/')) {
     const clean = trimmed.split('?')[0].replace(/^\/+/, '').replace(/^dovi-media\//, '');
-    return `https://${cleanHost}/${clean}`;
+    return `${R2_PROXY_PATH(clean)}`;
   }
 
   // 5. If it's a frontend static asset
-  if (trimmed.startsWith('/logo.jpg') || trimmed.startsWith('/assets/') || trimmed.startsWith('/favicon.')) {
+  if (
+    trimmed.startsWith('/logo.jpg') ||
+    trimmed.startsWith('/assets/') ||
+    trimmed.startsWith('/favicon.') ||
+    trimmed.startsWith('/images/')
+  ) {
     return trimmed;
   }
 
@@ -142,6 +173,10 @@ export function normalizeUrl(url: any): string | null {
   }
 
   return isPresigned ? trimmed.split('?')[0] : trimmed;
+}
+
+function R2_PROXY_PATH(storageKey: string): string {
+  return `${R2_MEDIA_PROXY_PREFIX}/${storageKey.replace(/^\/+/, '')}`;
 }
 
 export function getProductImageUrl(product?: any, fallbackUrl: string = CLEAN_PRODUCT_PLACEHOLDER): string {

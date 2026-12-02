@@ -19,6 +19,7 @@ import {
   getProductImageUrl,
   getProductFallbackImage,
   cacheLocalProductImage,
+  normalizeUrl,
 } from '@/utils/image';
 import { formatPrice, parsePriceNumber } from '@/utils/currency';
 import {
@@ -2149,7 +2150,7 @@ export default function ProductsPage() {
                       {existingImages.map((img) => (
                         <div key={img.id} style={imageCardStyles}>
                           <img
-                            src={img.thumbnail_url || img.image_url || img.url}
+                            src={normalizeUrl(img.thumbnail_url || img.image_url || img.url) || getProductFallbackImage()}
                             alt="Product photo"
                             style={imagePreviewStyles}
                           />

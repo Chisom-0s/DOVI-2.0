@@ -18,6 +18,14 @@ export default defineConfig({
   },
   server: {
     port: 5174,
+    proxy: {
+      '/r2-media': {
+        target: 'https://dovi-2-0-backend.onrender.com',
+        changeOrigin: true,
+        secure: true,
+        rewrite: (reqPath: string) => reqPath.replace(/^\/r2-media/, '/api/v1/media/r2'),
+      },
+    },
   },
   build: {
     sourcemap: false,

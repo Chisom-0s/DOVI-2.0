@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dovi-pwa-cache-v4';
+const CACHE_NAME = 'dovi-pwa-cache-v5';
 const ASSETS_TO_CACHE = [
   '/manifest.json',
   '/logo.jpg?v=2',
@@ -62,6 +62,25 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Immutable proxied product & CMS media (/r2-media/...): Cache-First for instant repeat loads
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin === self.location.origin && reqUrl.pathname.startsWith('/r2-media/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          const ct = (response.headers.get('content-type') || '').toLowerCase();
+          if (response.status === 200 && ct.startsWith('image/')) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        });
+      })
     );
     return;
   }
