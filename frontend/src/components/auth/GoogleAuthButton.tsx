@@ -145,28 +145,36 @@ export default function GoogleAuthButton({
       return;
     }
 
-    try {
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        callback: handleCredentialResponse,
-        auto_select: false,
-        cancel_on_tap_outside: true,
-      });
+    const container = googleBtnContainerRef.current;
+    const renderBtn = () => {
+      if (!window.google?.accounts?.id) return;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: handleCredentialResponse,
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
 
-      // Clear any prior children
-      googleBtnContainerRef.current.innerHTML = '';
+        container.innerHTML = '';
+        const availableWidth = Math.floor(container.getBoundingClientRect().width || container.clientWidth || 300);
+        const buttonWidth = Math.max(220, Math.min(360, availableWidth));
 
-      window.google.accounts.id.renderButton(googleBtnContainerRef.current, {
-        theme: 'outline',
-        size: 'large',
-        text: mode === 'signup' ? 'signup_with' : 'continue_with',
-        shape: 'rectangular',
-        logo_alignment: 'left',
-        width: 360,
-      });
-    } catch (err) {
-      console.error('Error rendering Google button:', err);
-    }
+        window.google.accounts.id.renderButton(container, {
+          theme: 'outline',
+          size: 'large',
+          text: mode === 'signup' ? 'signup_with' : 'continue_with',
+          shape: 'rectangular',
+          logo_alignment: 'left',
+          width: buttonWidth,
+        });
+      } catch (err) {
+        console.error('Error rendering Google button:', err);
+      }
+    };
+
+    const rafId = requestAnimationFrame(renderBtn);
+    return () => cancelAnimationFrame(rafId);
   }, [gisLoaded, clientId, mode]);
 
   // Click handler when GIS is not configured or for custom button fallback
@@ -195,10 +203,12 @@ export default function GoogleAuthButton({
           ref={googleBtnContainerRef}
           style={{
             width: '100%',
+            maxWidth: '100%',
+            overflow: 'hidden',
             display: 'flex',
             justifyContent: 'center',
-            minHeight: '44px',
-            marginBottom: gisLoaded ? '0' : '-44px',
+            minHeight: '40px',
+            marginBottom: gisLoaded ? '0' : '-40px',
             opacity: gisLoaded ? 1 : 0,
             pointerEvents: gisLoaded && !disabled && !isLoading ? 'auto' : 'none',
           }}

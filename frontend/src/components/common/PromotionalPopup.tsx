@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { usePromotion } from '@/contexts/PromotionContext';
+
+const AUTH_ROUTES = new Set(['/login', '/register', '/forgot-password', '/reset-password', '/verify-email']);
 
 /**
  * Timezone-safe date formatter that prevents UTC rollover (avoids 21 Dec bug).
@@ -30,6 +32,7 @@ function formatCampaignEndDate(endDateStr?: string | null): string {
 export default function PromotionalPopup() {
   const { activePopupCampaign, isPopupOpen, dismissPopup } = usePromotion();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   // Support seamless dismissal via Escape key
   useEffect(() => {
@@ -42,7 +45,7 @@ export default function PromotionalPopup() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [dismissPopup]);
 
-  if (!isPopupOpen || !activePopupCampaign) {
+  if (AUTH_ROUTES.has(pathname) || !isPopupOpen || !activePopupCampaign) {
     return null;
   }
 

@@ -98,8 +98,8 @@ export default function RegisterPage() {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-          <img src="/logo.jpg?v=2" alt="Dovi Logo" style={{ height: '160px', width: 'auto', objectFit: 'contain' }} />
+        <div className="auth-card__brand">
+          <img src="/logo.jpg?v=2" alt="Dovi Logo" className="auth-card__logo" />
         </div>
         <div className="auth-card__header">
           <h1 className="auth-card__title">Create your account</h1>
@@ -109,7 +109,7 @@ export default function RegisterPage() {
         <form className="auth-card__form" onSubmit={handleSubmit} noValidate>
           <ApiErrorMessage error={error} />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-4)' }}>
+          <div className="auth-form-grid">
             <div className="form-group">
               <label htmlFor="reg-first-name" className="form-label">First name</label>
               <input
@@ -172,35 +172,37 @@ export default function RegisterPage() {
             <FieldError errors={error?.details?.phone} fieldName="reg-phone" />
           </div>
 
-          <div className="form-group">
-            <label htmlFor="reg-password" className="form-label">Password</label>
-            <input
-              id="reg-password"
-              name="password"
-              type="password"
-              className={`form-input ${error?.details?.password ? 'form-input--error' : ''}`}
-              value={form.password}
-              onChange={handleChange}
-              required
-              autoComplete="new-password"
-              minLength={8}
-            />
-            <FieldError errors={error?.details?.password} fieldName="reg-password" />
-          </div>
+          <div className="auth-form-grid">
+            <div className="form-group">
+              <label htmlFor="reg-password" className="form-label">Password</label>
+              <input
+                id="reg-password"
+                name="password"
+                type="password"
+                className={`form-input ${error?.details?.password ? 'form-input--error' : ''}`}
+                value={form.password}
+                onChange={handleChange}
+                required
+                autoComplete="new-password"
+                minLength={8}
+              />
+              <FieldError errors={error?.details?.password} fieldName="reg-password" />
+            </div>
 
-          <div className="form-group">
-            <label htmlFor="reg-confirm-password" className="form-label">Confirm password</label>
-            <input
-              id="reg-confirm-password"
-              name="confirm_password"
-              type="password"
-              className={`form-input ${error?.details?.confirm_password ? 'form-input--error' : ''}`}
-              value={form.confirm_password}
-              onChange={handleChange}
-              required
-              autoComplete="new-password"
-            />
-            <FieldError errors={error?.details?.confirm_password} fieldName="reg-confirm-password" />
+            <div className="form-group">
+              <label htmlFor="reg-confirm-password" className="form-label">Confirm password</label>
+              <input
+                id="reg-confirm-password"
+                name="confirm_password"
+                type="password"
+                className={`form-input ${error?.details?.confirm_password ? 'form-input--error' : ''}`}
+                value={form.confirm_password}
+                onChange={handleChange}
+                required
+                autoComplete="new-password"
+              />
+              <FieldError errors={error?.details?.confirm_password} fieldName="reg-confirm-password" />
+            </div>
           </div>
 
           <button

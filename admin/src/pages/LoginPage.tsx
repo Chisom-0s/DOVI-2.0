@@ -53,11 +53,36 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={containerStyles}>
-      <div style={cardStyles}>
-        <div style={headerStyles}>
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
-            <img src="/logo.jpg" alt="Dovi Logo" style={{ height: '160px', width: 'auto', objectFit: 'contain' }} />
+    <div style={containerStyles} className="admin-auth-page">
+      <style>{`
+        .admin-auth-logo {
+          height: 140px;
+          width: auto;
+          object-fit: contain;
+        }
+        @media (max-width: 767px) {
+          .admin-auth-page {
+            min-height: 100dvh !important;
+            padding: 12px !important;
+          }
+          .admin-auth-card {
+            padding: 20px 18px !important;
+          }
+          .admin-auth-logo-wrap {
+            margin-bottom: 10px !important;
+          }
+          .admin-auth-logo {
+            height: 52px;
+          }
+          .admin-auth-header {
+            margin-bottom: 14px !important;
+          }
+        }
+      `}</style>
+      <div style={cardStyles} className="admin-auth-card">
+        <div style={headerStyles} className="admin-auth-header">
+          <div className="admin-auth-logo-wrap" style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
+            <img src="/logo.jpg" alt="Dovi Logo" className="admin-auth-logo" />
           </div>
           <h1 style={titleStyles}>DOVI Admin</h1>
           <p style={subtitleStyles}>Administrative Control Panel</p>
