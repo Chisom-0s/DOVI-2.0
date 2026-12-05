@@ -93,11 +93,14 @@ export default function OrdersPage() {
     setError(null);
     try {
       await syncDeliveryStoreFromServer();
-      const res = await adminApi.listOrders({
-        page,
-        status: statusFilter || undefined,
-        q: searchTerm || undefined,
-      });
+      const res = await adminApi.listOrders(
+        {
+          page,
+          status: statusFilter || undefined,
+          q: searchTerm || undefined,
+        },
+        true
+      );
 
       const backendResults: any[] = res.results ? [...res.results] : [];
       const combined = backendResults.map((ord: any) => {

@@ -111,6 +111,37 @@ export function sanitizeCartSnapshot(snapshot?: Cart | null): Cart | undefined {
   };
 }
 
+async function createBackendOrderFallback(
+  addressObj: Partial<Address> | null | undefined,
+  fallbackCity: string,
+  fallbackState: string,
+  rawItems: any[]
+): Promise<{ orderRef?: string; backendOrderId?: string }> {
+  try {
+    const { data } = await apiClient.post('/api/v1/orders/', {
+      shipping_address_line_1:
+        addressObj?.address_line_1 || `${fallbackCity || 'Lagos'}, ${fallbackState || 'Lagos'}`,
+      shipping_address_line_2: addressObj?.address_line_2 || '',
+      shipping_city: addressObj?.city || fallbackCity || 'Lagos',
+      shipping_state: addressObj?.state || fallbackState || 'Lagos',
+      shipping_postal_code: addressObj?.postal_code || '',
+      shipping_country: addressObj?.country || 'Nigeria',
+      items: (rawItems || []).map((ci: any) => ({
+        product_id: ci.product_id || (typeof ci.product === 'object' ? ci.product?.id : ci.product),
+        variant_id: typeof ci.variant === 'object' ? ci.variant?.id : ci.variant,
+        quantity: Number(ci.quantity) || 1,
+      })),
+    });
+    const ref = data?.reference_code || data?.reference;
+    return {
+      orderRef: ref ? String(ref) : undefined,
+      backendOrderId: data?.id ? String(data.id) : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 export const checkoutApi = {
   initializeSession: async (payload: {
     delivery_address_id?: string;
@@ -167,8 +198,17 @@ export const checkoutApi = {
     }
 
     try {
+      const addressPayload = payload.delivery_address || {
+        full_name: recipName,
+        phone: recipPhone,
+        address_line_1: destAddr,
+        city: destCity,
+        state: destState,
+        country: 'Nigeria',
+      };
       const { data } = await apiClient.post('/api/v1/checkout/', {
         delivery_address_id: payload.delivery_address_id,
+        delivery_address: addressPayload,
         delivery_method_id: payload.delivery_method_id,
         delivery_method: payload.delivery_method,
         vendor_delivery_selections: payload.vendor_delivery_selections,
@@ -560,20 +600,32 @@ export const checkoutApi = {
         };
 
         saveLocalOrder(fullOrder);
-        void apiClient.post('/api/v1/orders/', fullOrder).catch(() => {});
       }
 
       return data;
     } catch (err) {
       // If local session or manual quotation confirmation
       if (overlay && overlay.cart_snapshot) {
-        const orderRef = `DOVI-${Date.now().toString().slice(-6)}`;
+        let orderRef = `DOVI-${Date.now().toString().slice(-6)}`;
+        let backendOrderId: string | null = null;
+        const fallbackItems = overlay.cart_snapshot.items || [];
+        const created = await createBackendOrderFallback(
+          overlay.delivery_address,
+          overlay.delivery_calculation.destination_city,
+          overlay.delivery_calculation.destination_state,
+          fallbackItems
+        );
+        if (created.orderRef) {
+          orderRef = created.orderRef;
+          backendOrderId = created.backendOrderId || null;
+        }
+
         const addrStr = overlay.delivery_address
           ? `${overlay.delivery_address.address_line_1}, ${overlay.delivery_address.city}, ${overlay.delivery_address.state}`
           : `${overlay.delivery_calculation.destination_city}, ${overlay.delivery_calculation.destination_state}`;
 
         const shipments = buildOrderShipmentsFromCalculation(
-          orderRef,
+          backendOrderId || orderRef,
           orderRef,
           overlay.delivery_calculation,
           addrStr
@@ -581,7 +633,7 @@ export const checkoutApi = {
 
         const now = new Date().toISOString();
         const localOrder: Order = {
-          id: orderRef,
+          id: backendOrderId || orderRef,
           reference: orderRef,
           reference_code: orderRef,
           customer_id: userId,
@@ -589,7 +641,7 @@ export const checkoutApi = {
           buyer_email: userEmail,
           buyer_name: userName,
           status: 'PENDING_PAYMENT',
-          items: (overlay.cart_snapshot.items || []).map((ci, idx) => {
+          items: fallbackItems.map((ci, idx) => {
             const pricing = resolveProductSellingPrice({
               id: ci.product_id || (typeof ci.product === 'object' ? ci.product?.id : undefined),
               name: ci.product_name || ci.name || (typeof ci.product === 'object' ? ci.product?.name : undefined),
@@ -661,7 +713,6 @@ export const checkoutApi = {
         };
 
         saveLocalOrder(localOrder);
-        void apiClient.post('/api/v1/orders/', localOrder).catch(() => {});
         return { order_reference: orderRef };
       }
       throw normalizeApiError(err);
@@ -685,7 +736,6 @@ export const checkoutApi = {
     delivery_calculation?: DeliveryCalculationResult;
   }): Promise<{ order_reference: string; reference: string; order: Order }> => {
     await syncDeliveryStoreFromServer();
-    const orderRef = `DOVI-MQ-${Date.now().toString().slice(-6)}`;
     const calc = (payload.deliveryCalculation || payload.delivery_calculation)!;
     const rawItems = payload.cart?.items || payload.items || [];
     const resolvedAddress: Address = payload.deliveryAddress || {
@@ -703,8 +753,21 @@ export const checkoutApi = {
     };
     const addrStr = `${resolvedAddress.address_line_1}, ${resolvedAddress.city}, ${resolvedAddress.state}`;
 
+    let orderRef = `DOVI-MQ-${Date.now().toString().slice(-6)}`;
+    let backendOrderId: string | null = null;
+    const created = await createBackendOrderFallback(
+      resolvedAddress,
+      calc.destination_city,
+      calc.destination_state,
+      rawItems
+    );
+    if (created.orderRef) {
+      orderRef = created.orderRef;
+      backendOrderId = created.backendOrderId || null;
+    }
+
     const shipments = buildOrderShipmentsFromCalculation(
-      orderRef,
+      backendOrderId || orderRef,
       orderRef,
       calc,
       addrStr,
@@ -721,7 +784,7 @@ export const checkoutApi = {
 
     const now = new Date().toISOString();
     const order: Order = {
-      id: orderRef,
+      id: backendOrderId || orderRef,
       reference: orderRef,
       reference_code: orderRef,
       customer_id: userId,
@@ -782,7 +845,6 @@ export const checkoutApi = {
     };
 
     saveLocalOrder(order);
-    void apiClient.post('/api/v1/orders/', order).catch(() => {});
     return { order_reference: orderRef, reference: orderRef, order };
   },
 

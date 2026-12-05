@@ -1059,12 +1059,15 @@ export const adminApi = {
   // ============================================================
   // Order Management
   // ============================================================
-  listOrders: async (params?: {
-    page?: number;
-    status?: string;
-    q?: string;
-    search?: string;
-  }): Promise<PaginatedResponse<OrderSummary>> => {
+  listOrders: async (
+    params?: {
+      page?: number;
+      status?: string;
+      q?: string;
+      search?: string;
+    },
+    _force = false
+  ): Promise<PaginatedResponse<OrderSummary>> => {
     try {
       const queryParams: Record<string, any> = {};
       if (params?.page) queryParams.page = params.page;
