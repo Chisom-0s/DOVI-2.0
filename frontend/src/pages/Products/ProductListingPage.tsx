@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useParams, useLocation } from 'react-router-dom';
 import { productsApi } from '@/api/products';
+import { getInstantCompleteCatalogue } from '@/api/homepage';
 import type { APIError, ProductSummary } from '@/types';
 import ProductCard from '@/components/product/ProductCard';
 import { SkeletonCard } from '@/components/common/Skeleton';
@@ -43,25 +44,10 @@ export default function ProductListingPage() {
     searchParams.get('collection') ||
     (isDealsPage ? 'limited-deals' : '');
 
-  // Synchronous cache seed for instant 0ms mount
+  // Synchronous complete-catalogue hydration for instant 0ms mount (shared with Homepage)
   const [products, setProducts] = useState<ProductSummary[]>(() => {
-    if (!categoryParam && !subcategoryParam && !minPriceParam && !maxPriceParam && !inStockParam && !minRatingParam && !searchParam) {
-      try {
-        let cached = sessionStorage.getItem('dovi_real_products_cache');
-        if (!cached) {
-          cached = localStorage.getItem('dovi_real_products_cache');
-        }
-        if (cached) {
-          const list = JSON.parse(cached);
-          if (Array.isArray(list) && list.length > 0) {
-            let deletedIds: string[] = [];
-            try {
-              deletedIds = JSON.parse(localStorage.getItem('dovi_deleted_product_ids') || '[]');
-            } catch {}
-            return list.filter((p: any) => !deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED');
-          }
-        }
-      } catch {}
+    if (!categoryParam && !subcategoryParam && !minPriceParam && !maxPriceParam && !inStockParam && !minRatingParam && !searchParam && !campaignParam) {
+      return getInstantCompleteCatalogue();
     }
     return [];
   });
@@ -133,21 +119,26 @@ export default function ProductListingPage() {
   };
 
   // Fetch complete collection of products on filter change (Continuous Catalogue)
-  const fetchProducts = useCallback(async () => {
-    setIsLoading(true);
+  const fetchProducts = useCallback(async (options?: { forceRefresh?: boolean; skipLiveRevalidation?: boolean }) => {
+    if (!options?.skipLiveRevalidation) {
+      setIsLoading((prev) => prev || products.length === 0);
+    }
     setFetchError(null);
     try {
-      const response = await productsApi.getAllPublished({
-        category: categoryParam || undefined,
-        subcategory: subcategoryParam || undefined,
-        sort: sortParam as 'price_asc' | 'price_desc' | 'newest' | 'rating',
-        min_price: minPriceParam ? parseFloat(minPriceParam) : undefined,
-        max_price: maxPriceParam ? parseFloat(maxPriceParam) : undefined,
-        min_rating: minRatingParam ? parseFloat(minRatingParam) : undefined,
-        in_stock: inStockParam ? true : undefined,
-        q: searchParam.trim() || undefined,
-        campaign: campaignParam || undefined,
-      });
+      const response = await productsApi.getAllPublished(
+        {
+          category: categoryParam || undefined,
+          subcategory: subcategoryParam || undefined,
+          sort: sortParam as 'price_asc' | 'price_desc' | 'newest' | 'rating',
+          min_price: minPriceParam ? parseFloat(minPriceParam) : undefined,
+          max_price: maxPriceParam ? parseFloat(maxPriceParam) : undefined,
+          min_rating: minRatingParam ? parseFloat(minRatingParam) : undefined,
+          in_stock: inStockParam ? true : undefined,
+          q: searchParam.trim() || undefined,
+          campaign: campaignParam || undefined,
+        },
+        options
+      );
 
       setProducts(response.results);
       setPage(1);
@@ -168,12 +159,17 @@ export default function ProductListingPage() {
   }, [categoryParam, subcategoryParam, sortParam, minPriceParam, maxPriceParam, minRatingParam, inStockParam, searchParam, campaignParam]);
 
   useEffect(() => {
-    fetchProducts();
-    const handleProductsUpdated = () => {
-      fetchProducts();
+    void fetchProducts();
+    const handleCatalogueSynced = () => {
+      void fetchProducts({ skipLiveRevalidation: true });
     };
+    const handleProductsUpdated = () => {
+      void fetchProducts({ forceRefresh: true });
+    };
+    window.addEventListener('dovi-catalogue-synced', handleCatalogueSynced);
     window.addEventListener('dovi-products-updated', handleProductsUpdated);
     return () => {
+      window.removeEventListener('dovi-catalogue-synced', handleCatalogueSynced);
       window.removeEventListener('dovi-products-updated', handleProductsUpdated);
     };
   }, [fetchProducts]);
@@ -661,12 +657,12 @@ export default function ProductListingPage() {
             </div>
           </>
         ) : fetchError?.code === 'NETWORK_ERROR' || (!navigator.onLine && products.length === 0) ? (
-          <NoInternetBanner onRetry={fetchProducts} />
+          <NoInternetBanner onRetry={() => void fetchProducts({ forceRefresh: true })} />
         ) : fetchError ? (
           <div style={emptyStyles}>
             <h3>Couldn&apos;t fetch item</h3>
             <p>We couldn&apos;t retrieve products from the database right now.</p>
-            <button onClick={fetchProducts} style={actionButtonStyles}>🔄 Retry</button>
+            <button onClick={() => void fetchProducts({ forceRefresh: true })} style={actionButtonStyles}>🔄 Retry</button>
           </div>
         ) : (
           <div style={emptyStyles}>

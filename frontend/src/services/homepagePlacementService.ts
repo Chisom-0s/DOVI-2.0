@@ -806,7 +806,7 @@ export const DEFAULT_CORE_SECTIONS: MerchandisingSection[] = [
     "subtitle": "Top performing products curated by DOVI",
     "is_active": true,
     "sort_order": 1,
-    "display_limit": 24,
+    "display_limit": 0,
     "product_ids": [
       "0cd35e98-6eda-467d-8528-1ce1e8948f0f",
       "40f3493f-d9ce-420b-b2ec-e79ce0b2f9ef",
@@ -828,7 +828,7 @@ export const DEFAULT_CORE_SECTIONS: MerchandisingSection[] = [
     "subtitle": "Exclusive markdowns and limited-time discounts",
     "is_active": true,
     "sort_order": 2,
-    "display_limit": 24,
+    "display_limit": 0,
     "product_ids": [
       "3318868a-1e34-43f4-888e-c9d63d373509",
       "3d2350c1-8325-4a02-b554-d24b650ad901",
@@ -856,7 +856,7 @@ export const DEFAULT_CORE_SECTIONS: MerchandisingSection[] = [
     "subtitle": "High demand picks selected for today",
     "is_active": true,
     "sort_order": 3,
-    "display_limit": 24,
+    "display_limit": 0,
     "product_ids": [
       "7a16b38e-6767-4d3e-b95e-1ea5e5df233e",
       "81e58fb1-05fb-4e70-8ffe-206aa97a5a30",
@@ -893,7 +893,7 @@ export const DEFAULT_CORE_SECTIONS: MerchandisingSection[] = [
     "subtitle": "Fresh additions to the DOVI marketplace",
     "is_active": true,
     "sort_order": 5,
-    "display_limit": 24,
+    "display_limit": 0,
     "product_ids": [
       "7a16b38e-6767-4d3e-b95e-1ea5e5df233e",
       "ddace081-9389-4712-acbe-6119235170f7",
@@ -926,7 +926,7 @@ export const DEFAULT_CORE_SECTIONS: MerchandisingSection[] = [
     "subtitle": "Great deals on popular products",
     "is_active": true,
     "sort_order": 6,
-    "display_limit": 24,
+    "display_limit": 0,
     "product_ids": [
       "8fe9e4bb-dc2a-43e7-aa37-06727bc7dd71",
       "40f3493f-d9ce-420b-b2ec-e79ce0b2f9ef",
@@ -950,7 +950,7 @@ export const DEFAULT_CORE_SECTIONS: MerchandisingSection[] = [
     "subtitle": "Hand-picked essentials curated for you",
     "is_active": true,
     "sort_order": 7,
-    "display_limit": 24,
+    "display_limit": 0,
     "product_ids": [
       "0cd35e98-6eda-467d-8528-1ce1e8948f0f",
       "915504e3-a5eb-46ce-be83-f7ece5e5707a",
@@ -973,19 +973,29 @@ function readLocal<T>(key: string, fallback: T): T {
       if (item) {
         const parsed = JSON.parse(item);
         if (key === STORAGE_KEYS.SECTIONS && Array.isArray(parsed)) {
-          // Filter out retired FLASH_DEALS
+          // Filter out retired FLASH_DEALS and lift legacy core-section display_limit caps (8/12/24)
+          const CORE_UNLIMITED_KEYS = new Set([
+            'BEST_SELLERS',
+            'DISCOUNTS',
+            'DEALS_AND_DISCOUNTS',
+            'TRENDING_NOW',
+            'NEW_ARRIVALS',
+            'HOT_SALES',
+            'FEATURED_PRODUCTS',
+          ]);
           const cleaned = parsed
             .filter((s: any) => s.key !== 'FLASH_DEALS' && s.id !== 'sec-flash-deals')
             .map((s: any) => {
+              const normalizedLimit = CORE_UNLIMITED_KEYS.has(s.key) ? 0 : s.display_limit;
               if (s.key === 'DISCOUNTS' || s.id === 'sec-discounts') {
-                return { ...s, name: 'Deals & Discounts', title: 'Deals & Discounts', sort_order: 2 };
+                return { ...s, name: 'Deals & Discounts', title: 'Deals & Discounts', sort_order: 2, display_limit: 0 };
               }
-              if (s.key === 'TRENDING_NOW') return { ...s, sort_order: 3 };
+              if (s.key === 'TRENDING_NOW') return { ...s, sort_order: 3, display_limit: 0 };
               if (s.key === 'SPECIAL_PROMO') return { ...s, sort_order: 4 };
-              if (s.key === 'NEW_ARRIVALS') return { ...s, sort_order: 5 };
-              if (s.key === 'HOT_SALES') return { ...s, sort_order: 6 };
-              if (s.key === 'FEATURED_PRODUCTS') return { ...s, sort_order: 7 };
-              return s;
+              if (s.key === 'NEW_ARRIVALS') return { ...s, sort_order: 5, display_limit: 0 };
+              if (s.key === 'HOT_SALES') return { ...s, sort_order: 6, display_limit: 0 };
+              if (s.key === 'FEATURED_PRODUCTS') return { ...s, sort_order: 7, display_limit: 0 };
+              return { ...s, display_limit: normalizedLimit };
             })
             .sort((a: any, b: any) => (a.sort_order || 99) - (b.sort_order || 99));
 

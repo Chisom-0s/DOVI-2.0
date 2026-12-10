@@ -12,6 +12,14 @@ import {
   listMerchandisingSections,
   DEFAULT_CORE_SECTIONS,
 } from '@/services/homepagePlacementService';
+import {
+  isEligibleStorefrontProduct,
+  deduplicateProducts,
+  mergeProductsById,
+  sortProductsNewestFirst,
+  getDeletedProductIds,
+  ensureCompleteHomepageCatalogue,
+} from '@/utils/catalogueEligibility';
 import type { HomepageData, HomepageBanner, HomepageSection, ProductSummary } from '@/types';
 
 const SEED_SECTIONS: HomepageSection[] = [
@@ -25,7 +33,7 @@ const SEED_SECTIONS: HomepageSection[] = [
     visible: true,
     sort_order: 1,
     display_order: 1,
-    display_limit: 24,
+    display_limit: 0,
     configuration: {
       layout: 'PRODUCT_GRID',
       source: 'AUTOMATIC',
@@ -44,7 +52,7 @@ const SEED_SECTIONS: HomepageSection[] = [
     visible: true,
     sort_order: 2,
     display_order: 2,
-    display_limit: 24,
+    display_limit: 0,
     configuration: {
       layout: 'HORIZONTAL_CAROUSEL',
       source: 'AUTOMATIC',
@@ -63,7 +71,7 @@ const SEED_SECTIONS: HomepageSection[] = [
     visible: true,
     sort_order: 3,
     display_order: 3,
-    display_limit: 24,
+    display_limit: 0,
     configuration: {
       layout: 'HORIZONTAL_CAROUSEL',
       source: 'AUTOMATIC',
@@ -102,7 +110,7 @@ const SEED_SECTIONS: HomepageSection[] = [
     visible: true,
     sort_order: 5,
     display_order: 5,
-    display_limit: 24,
+    display_limit: 0,
     configuration: {
       layout: 'PRODUCT_GRID',
       source: 'AUTOMATIC',
@@ -121,7 +129,7 @@ const SEED_SECTIONS: HomepageSection[] = [
     visible: true,
     sort_order: 6,
     display_order: 6,
-    display_limit: 24,
+    display_limit: 0,
     configuration: {
       layout: 'HORIZONTAL_CAROUSEL',
       source: 'AUTOMATIC',
@@ -140,12 +148,31 @@ const SEED_SECTIONS: HomepageSection[] = [
     visible: true,
     sort_order: 7,
     display_order: 7,
-    display_limit: 24,
+    display_limit: 0,
     configuration: {
       layout: 'PRODUCT_GRID',
       source: 'AUTOMATIC',
       cta_text: 'View All',
       cta_url: '/products?section=featured',
+    },
+    config: {},
+  },
+  {
+    id: 'sec-all-products',
+    name: 'All Products',
+    key: 'ALL_PRODUCTS',
+    title: 'All Products',
+    subtitle: 'Browse the complete DOVI catalogue',
+    is_active: true,
+    visible: true,
+    sort_order: 8,
+    display_order: 8,
+    display_limit: 0,
+    configuration: {
+      layout: 'PRODUCT_GRID',
+      source: 'AUTOMATIC',
+      cta_text: 'View Marketplace',
+      cta_url: '/products',
     },
     config: {},
   },
@@ -285,84 +312,198 @@ export function normalizeBackendProductToSummary(p: any): ProductSummary {
 }
 
 /**
- * Fetches real products posted by vendors directly from the backend API.
- * Uses in-memory and sessionStorage cache for instant, zero-latency rendering.
- * Bounded to 1 page (24 items) on initial load; subsequent pages prefetch progressively in the background.
+ * Single authoritative complete-catalogue store shared by BOTH the Homepage
+ * and the Marketplace (/products) across desktop, tablet, and mobile.
+ *
+ * Prevents partial page caches (e.g. Save2Own's page_size=6 request or stale
+ * 24-item mobile caches) from ever truncating the storefront catalogue.
  */
+const COMPLETE_CATALOGUE_CACHE_KEY = 'dovi_complete_catalogue_v1';
+const COMPLETE_CATALOGUE_TIME_KEY = 'dovi_complete_catalogue_v1_time';
+const HOMEPAGE_SECTIONS_CACHE_KEY = 'dovi_cached_homepage_sections_v2';
+const MAX_CATALOGUE_PAGES = 30;
+
 let inMemoryProductsCache: ProductSummary[] | null = null;
+let isCompleteLiveSnapshot = false;
 let lastProductsFetchTime = 0;
 let lastProductsFailureTime = 0;
 let pendingProductsFetch: Promise<ProductSummary[]> | null = null;
-const PRODUCTS_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
+const PRODUCTS_CACHE_TTL_MS = 60 * 1000; // 60s SWR revalidation threshold
 const PRODUCTS_FAILURE_COOLDOWN_MS = 15 * 1000; // Back off 15s after network/429 failure
 
-function getProductsFallbackList(filterActive: (list: ProductSummary[]) => ProductSummary[]): ProductSummary[] {
-  const fallbackMap = new Map<string, ProductSummary>();
-  (SEED_REAL_PRODUCTS || []).forEach((p) => fallbackMap.set(p.id, p));
-
-  try {
-    const fromSession = sessionStorage.getItem('dovi_real_products_cache');
-    if (fromSession) {
-      const parsed: ProductSummary[] = JSON.parse(fromSession);
-      if (Array.isArray(parsed)) {
-        parsed.forEach((p) => fallbackMap.set(p.id, p));
-      }
-    }
-  } catch { }
-
-  try {
-    const fromLocal = localStorage.getItem('dovi_real_products_cache');
-    if (fromLocal) {
-      const parsed: ProductSummary[] = JSON.parse(fromLocal);
-      if (Array.isArray(parsed)) {
-        parsed.forEach((p) => fallbackMap.set(p.id, p));
-      }
-    }
-  } catch { }
-
-  const fallbackList = Array.from(fallbackMap.values());
-  return fallbackList.length > 0 ? filterActive(fallbackList) : [];
+function filterAndEnrichEligible(list: ProductSummary[], deletedIds: string[]): ProductSummary[] {
+  return sortProductsNewestFirst(
+    deduplicateProducts(
+      (list || [])
+        .filter((p) => isEligibleStorefrontProduct(p, deletedIds))
+        .map((p) => enrichProductWithCategory(enrichProductWithDelivery(p)))
+    )
+  );
 }
 
-export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
-  let deletedIds: string[] = [];
+function readVerifiedCompleteCache(): { items: ProductSummary[]; timestamp: number } | null {
   try {
-    deletedIds = JSON.parse(localStorage.getItem('dovi_deleted_product_ids') || '[]');
-  } catch { }
-
-  const filterActive = (list: ProductSummary[]) =>
-    list
-      .filter((p) => !deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED')
-      .map((p) => enrichProductWithDelivery(p));
-
-  // 1. Check in-memory cache first (0 ms)
-  const now = Date.now();
-  if (inMemoryProductsCache && inMemoryProductsCache.length > 0 && (now - lastProductsFetchTime < PRODUCTS_CACHE_TTL_MS)) {
-    return filterActive(inMemoryProductsCache);
-  }
-
-  // 2. Check sessionStorage cache for instant hydration
-  try {
-    const fromSession = sessionStorage.getItem('dovi_real_products_cache');
-    if (fromSession) {
-      const parsed: ProductSummary[] = JSON.parse(fromSession);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        inMemoryProductsCache = parsed;
-        const cachedTimestamp = Number(sessionStorage.getItem('dovi_real_products_cache_time') || '0');
-        if (now - cachedTimestamp < PRODUCTS_CACHE_TTL_MS) {
-          lastProductsFetchTime = cachedTimestamp;
-          return filterActive(parsed);
+    if (typeof sessionStorage !== 'undefined') {
+      const raw = sessionStorage.getItem(COMPLETE_CATALOGUE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const ts = Number(sessionStorage.getItem(COMPLETE_CATALOGUE_TIME_KEY) || '0');
+          return { items: parsed, timestamp: Number.isFinite(ts) ? ts : 0 };
         }
       }
     }
   } catch { }
 
-  // 2b. Cooldown guard after network/rate-limit failure so retries never storm backend
-  if (lastProductsFailureTime > 0 && now - lastProductsFailureTime < PRODUCTS_FAILURE_COOLDOWN_MS) {
-    return getProductsFallbackList(filterActive);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(COMPLETE_CATALOGUE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const ts = Number(localStorage.getItem(COMPLETE_CATALOGUE_TIME_KEY) || '0');
+          return { items: parsed, timestamp: Number.isFinite(ts) ? ts : 0 };
+        }
+      }
+    }
+  } catch { }
+
+  return null;
+}
+
+function persistCompleteCatalogueSnapshot(items: ProductSummary[], timestamp: number): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(COMPLETE_CATALOGUE_CACHE_KEY, JSON.stringify(items));
+      sessionStorage.setItem(COMPLETE_CATALOGUE_TIME_KEY, String(timestamp));
+      sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(items));
+      sessionStorage.setItem('dovi_real_products_cache_time', String(timestamp));
+    }
+  } catch { }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(COMPLETE_CATALOGUE_CACHE_KEY, JSON.stringify(items));
+      localStorage.setItem(COMPLETE_CATALOGUE_TIME_KEY, String(timestamp));
+      localStorage.setItem('dovi_real_products_cache', JSON.stringify(items));
+    }
+  } catch { }
+}
+
+function emitCatalogueSynced(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dovi-catalogue-synced'));
+  }
+}
+
+function getProductsFallbackList(deletedIds: string[]): ProductSummary[] {
+  const verified = readVerifiedCompleteCache();
+  if (verified && verified.items.length > 0) {
+    return filterAndEnrichEligible(verified.items, deletedIds);
   }
 
-  // 2c. Deduplicate concurrent callers into a single request
+  // Merge legacy cache ON TOP OF SEED_REAL_PRODUCTS so a stale partial mobile cache
+  // (e.g. 6 items from Save2Own or 24 items from an old deploy) can never shrink the catalogue.
+  let merged: ProductSummary[] = [...(SEED_REAL_PRODUCTS || [])];
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const fromLocal = localStorage.getItem('dovi_real_products_cache');
+      if (fromLocal) {
+        const parsed: ProductSummary[] = JSON.parse(fromLocal);
+        if (Array.isArray(parsed)) merged = mergeProductsById(merged, parsed);
+      }
+    }
+  } catch { }
+
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const fromSession = sessionStorage.getItem('dovi_real_products_cache');
+      if (fromSession) {
+        const parsed: ProductSummary[] = JSON.parse(fromSession);
+        if (Array.isArray(parsed)) merged = mergeProductsById(merged, parsed);
+      }
+    }
+  } catch { }
+
+  return filterAndEnrichEligible(merged, deletedIds);
+}
+
+/**
+ * Returns an instant synchronous snapshot of the complete eligible storefront catalogue
+ * for 0ms mount on both Homepage and Marketplace without partial-cache truncation.
+ */
+export function getInstantCompleteCatalogue(): ProductSummary[] {
+  const deletedIds = getDeletedProductIds();
+  if (inMemoryProductsCache && inMemoryProductsCache.length > 0) {
+    return filterAndEnrichEligible(inMemoryProductsCache, deletedIds);
+  }
+  const verified = readVerifiedCompleteCache();
+  if (verified && verified.items.length > 0) {
+    inMemoryProductsCache = verified.items;
+    return filterAndEnrichEligible(verified.items, deletedIds);
+  }
+  return getProductsFallbackList(deletedIds);
+}
+
+/**
+ * Marks the in-memory complete-catalogue snapshot stale so the next fetch
+ * retrieves fresh live records (e.g. after admin creates/updates a product).
+ */
+export function invalidateCompleteCatalogueCache(): void {
+  inMemoryProductsCache = null;
+  isCompleteLiveSnapshot = false;
+  lastProductsFetchTime = 0;
+  lastProductsFailureTime = 0;
+}
+
+async function fetchProductPageWithRetry(page: number, pageSize: number): Promise<any> {
+  try {
+    const { data } = await apiClient.get('/api/v1/products/', {
+      params: { page, page_size: pageSize },
+    });
+    return data;
+  } catch (firstErr) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const { data } = await apiClient.get('/api/v1/products/', {
+      params: { page, page_size: pageSize },
+    });
+    return data;
+  }
+}
+
+export async function fetchRealBackendProducts(options?: { forceRefresh?: boolean }): Promise<ProductSummary[]> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const deletedIds = getDeletedProductIds();
+  const now = Date.now();
+
+  // 1. Return fresh verified in-memory live snapshot immediately (0 ms)
+  if (
+    !forceRefresh &&
+    isCompleteLiveSnapshot &&
+    inMemoryProductsCache &&
+    inMemoryProductsCache.length > 0 &&
+    now - lastProductsFetchTime < PRODUCTS_CACHE_TTL_MS
+  ) {
+    return filterAndEnrichEligible(inMemoryProductsCache, deletedIds);
+  }
+
+  // 2. Return fresh verified complete-catalogue storage snapshot immediately if within TTL
+  if (!forceRefresh) {
+    const verified = readVerifiedCompleteCache();
+    if (verified && verified.items.length > 0 && verified.timestamp > 0 && now - verified.timestamp < PRODUCTS_CACHE_TTL_MS) {
+      inMemoryProductsCache = verified.items;
+      isCompleteLiveSnapshot = true;
+      lastProductsFetchTime = verified.timestamp;
+      return filterAndEnrichEligible(verified.items, deletedIds);
+    }
+  }
+
+  // 2b. Cooldown guard after network/rate-limit failure so retries never storm backend
+  if (!forceRefresh && lastProductsFailureTime > 0 && now - lastProductsFailureTime < PRODUCTS_FAILURE_COOLDOWN_MS) {
+    return getProductsFallbackList(deletedIds);
+  }
+
+  // 2c. Deduplicate concurrent callers (Homepage + Marketplace) into one shared fetch
   if (pendingProductsFetch) {
     return pendingProductsFetch;
   }
@@ -370,64 +511,125 @@ export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
   pendingProductsFetch = (async () => {
     await syncHomepagePlacementsFromServer().catch(() => { });
 
-    // 3. Fetch complete product list cleanly (100/page fetches entire catalog in a single request)
+    // 3. Fetch complete live catalogue using bounded pages.
+    // Try page_size=100 first for single-roundtrip speed; automatically fall back to
+    // bounded page_size=24 batches on slower mobile networks or cold-start timeouts.
     try {
-      let pageData: any = null;
+      let activePageSize = 100;
+      let firstPageData: any = null;
+
       try {
-        const { data } = await apiClient.get('/api/v1/products/', { params: { page: 1, page_size: 100 } });
-        pageData = data;
-      } catch (pageErr: any) {
-        lastProductsFailureTime = Date.now();
-        console.warn('Initial product page fetch failed, falling back to cache:', pageErr?.message || pageErr);
+        const { data } = await apiClient.get('/api/v1/products/', {
+          params: { page: 1, page_size: 100 },
+        });
+        firstPageData = data;
+      } catch (largeBatchErr: any) {
+        console.warn('page_size=100 catalogue fetch failed, falling back to bounded 24-item batches:', largeBatchErr?.message || largeBatchErr);
+        activePageSize = 24;
+        try {
+          firstPageData = await fetchProductPageWithRetry(1, 24);
+        } catch (smallBatchErr: any) {
+          lastProductsFailureTime = Date.now();
+          console.warn('Initial bounded product page fetch failed, falling back to cache:', smallBatchErr?.message || smallBatchErr);
+        }
       }
 
-      if (pageData) {
-        const collected: any[] = [];
-        const rawList: any[] = Array.isArray(pageData) ? pageData : pageData?.results || [];
-        collected.push(...rawList);
-
-        let nextPage = 2;
-        let hasMore = Boolean(pageData?.next);
-        while (hasMore && nextPage <= 10) {
-          const { data: nextData } = await apiClient.get('/api/v1/products/', { params: { page: nextPage, page_size: 100 } });
-          const nextList: any[] = Array.isArray(nextData) ? nextData : nextData?.results || [];
-          if (nextList.length === 0) break;
-          collected.push(...nextList);
-          hasMore = Boolean(nextData?.next);
-          nextPage++;
-        }
-
-        const dedupedMap = new Map<string, any>();
-        collected.forEach((p: any) => {
-          if (p && p.id) dedupedMap.set(p.id, p);
+      if (firstPageData) {
+        const collectedMap = new Map<string, any>();
+        const firstList: any[] = Array.isArray(firstPageData) ? firstPageData : firstPageData?.results || [];
+        firstList.forEach((p: any) => {
+          if (p && p.id) collectedMap.set(String(p.id), p);
         });
 
-        const normalized = Array.from(dedupedMap.values())
-          .filter((p: any) => {
-            if (!p) return false;
-            if (deletedIds.includes(p.id)) return false;
-            if (p.status === 'ARCHIVED' || p.status === 'DELETED') return false;
-            return true;
-          })
-          .map((p) => normalizeBackendProductToSummary(p));
+        const expectedTotal = typeof firstPageData?.count === 'number' ? firstPageData.count : firstList.length;
+        let nextPage = 2;
+        let hasMore = Boolean(firstPageData?.next) || (expectedTotal > 0 && collectedMap.size < expectedTotal && firstList.length > 0);
+        let completedAllPages = !hasMore;
 
-        inMemoryProductsCache = normalized;
-        lastProductsFetchTime = Date.now();
+        // Progressive non-shrinking update when multiple pages remain
+        if (hasMore && collectedMap.size > 0) {
+          const partialNormalized = Array.from(collectedMap.values())
+            .filter((raw) => isEligibleStorefrontProduct(raw, deletedIds))
+            .map((p) => normalizeBackendProductToSummary(p))
+            .filter((p) => isEligibleStorefrontProduct(p, deletedIds));
+          const baseline = getInstantCompleteCatalogue();
+          inMemoryProductsCache = filterAndEnrichEligible(mergeProductsById(baseline, partialNormalized), deletedIds);
+          emitCatalogueSynced();
+        }
 
-        try {
-          sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
-          sessionStorage.setItem('dovi_real_products_cache_time', String(lastProductsFetchTime));
-          localStorage.setItem('dovi_real_products_cache', JSON.stringify(normalized));
-        } catch { }
+        while (hasMore && nextPage <= MAX_CATALOGUE_PAGES) {
+          try {
+            const nextData = await fetchProductPageWithRetry(nextPage, activePageSize);
+            const nextList: any[] = Array.isArray(nextData) ? nextData : nextData?.results || [];
+            if (nextList.length === 0) {
+              completedAllPages = true;
+              break;
+            }
+            const beforeSize = collectedMap.size;
+            nextList.forEach((p: any) => {
+              if (p && p.id) collectedMap.set(String(p.id), p);
+            });
 
-        return normalized;
+            const reportedTotal = typeof nextData?.count === 'number' ? nextData.count : expectedTotal;
+            const morePagesRemain =
+              Boolean(nextData?.next) ||
+              (reportedTotal > 0 && collectedMap.size < reportedTotal && collectedMap.size > beforeSize);
+
+            if (!morePagesRemain) {
+              completedAllPages = true;
+              hasMore = false;
+            } else {
+              // Emit progressive batch update so mobile/slow devices never stall waiting for final page
+              const partialNormalized = Array.from(collectedMap.values())
+                .filter((raw) => isEligibleStorefrontProduct(raw, deletedIds))
+                .map((p) => normalizeBackendProductToSummary(p))
+                .filter((p) => isEligibleStorefrontProduct(p, deletedIds));
+              const baseline = getInstantCompleteCatalogue();
+              inMemoryProductsCache = filterAndEnrichEligible(mergeProductsById(baseline, partialNormalized), deletedIds);
+              emitCatalogueSynced();
+              nextPage++;
+            }
+          } catch (pageErr: any) {
+            console.warn(`Catalogue batch page ${nextPage} failed after retry:`, pageErr?.message || pageErr);
+            completedAllPages = false;
+            break;
+          }
+        }
+
+        const normalizedLive = filterAndEnrichEligible(
+          Array.from(collectedMap.values())
+            .filter((raw) => isEligibleStorefrontProduct(raw, deletedIds))
+            .map((p) => normalizeBackendProductToSummary(p)),
+          deletedIds
+        );
+
+        if (completedAllPages && normalizedLive.length > 0) {
+          inMemoryProductsCache = normalizedLive;
+          isCompleteLiveSnapshot = true;
+          lastProductsFetchTime = Date.now();
+          lastProductsFailureTime = 0;
+          persistCompleteCatalogueSnapshot(normalizedLive, lastProductsFetchTime);
+          emitCatalogueSynced();
+          return normalizedLive;
+        }
+
+        if (normalizedLive.length > 0) {
+          // Partial batch recovery: merge with baseline so already-known products are never lost
+          const mergedFallback = filterAndEnrichEligible(
+            mergeProductsById(getProductsFallbackList(deletedIds), normalizedLive),
+            deletedIds
+          );
+          inMemoryProductsCache = mergedFallback;
+          emitCatalogueSynced();
+          return mergedFallback;
+        }
       }
     } catch (err) {
       lastProductsFailureTime = Date.now();
       console.warn('Could not fetch real products from backend, checking local cache:', err);
     }
 
-    return getProductsFallbackList(filterActive);
+    return getProductsFallbackList(deletedIds);
   })();
 
   try {
@@ -438,10 +640,14 @@ export async function fetchRealBackendProducts(): Promise<ProductSummary[]> {
 }
 
 function getMockSections(): HomepageSection[] {
-  const data = localStorage.getItem('dovi_homepage_sections_db');
+  const data = typeof localStorage !== 'undefined' ? localStorage.getItem('dovi_homepage_sections_db') : null;
   let sections: HomepageSection[] = [];
-  if (!data || data === '[]' || !data.includes('sec-new-arrivals') || data.includes('sec-flash-deals')) {
-    localStorage.setItem('dovi_homepage_sections_db', JSON.stringify(SEED_SECTIONS));
+  if (!data || data === '[]' || !data.includes('sec-new-arrivals') || !data.includes('sec-all-products') || data.includes('sec-flash-deals')) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('dovi_homepage_sections_db', JSON.stringify(SEED_SECTIONS));
+      }
+    } catch { }
     sections = SEED_SECTIONS;
   } else {
     try {
@@ -469,6 +675,8 @@ function getMockSections(): HomepageSection[] {
     FEATURED_PRODUCTS: 7,
     FEATURED: 7,
     'sec-featured': 7,
+    ALL_PRODUCTS: 8,
+    'sec-all-products': 8,
   };
 
   return sections
@@ -493,21 +701,33 @@ function getMockSections(): HomepageSection[] {
           title: 'Deals & Discounts',
           sort_order: 2,
           display_order: 2,
+          display_limit: 0,
         };
       }
       return {
         ...s,
         sort_order: rank,
         display_order: rank,
+        display_limit: s.key === 'SPECIAL_PROMO' ? 1 : 0,
       };
     })
     .sort((a, b) => (CANONICAL_ORDER_RANK[a.key] || a.sort_order || 99) - (CANONICAL_ORDER_RANK[b.key] || b.sort_order || 99));
 }
 
-// Helper to filter and combine real products + mock products matching section config
+// Helper to populate eligible products for each homepage section without arbitrary truncation
 function populateProductsForSection(section: HomepageSection, realProducts: ProductSummary[] = []): ProductSummary[] {
   if (!realProducts || realProducts.length === 0) return [];
   if (section.configuration?.layout === 'BANNER' || section.key === 'SPECIAL_PROMO') return [];
+
+  const deletedIds = getDeletedProductIds();
+  const eligibleProducts = deduplicateProducts(
+    realProducts.filter((p) => isEligibleStorefrontProduct(p, deletedIds))
+  );
+  if (eligibleProducts.length === 0) return [];
+
+  if (section.key === 'ALL_PRODUCTS' || section.id === 'sec-all-products') {
+    return sortProductsNewestFirst(eligibleProducts);
+  }
 
   const mSections = listMerchandisingSections();
   const mSec = mSections.find((s) => s.id === section.id || s.key === section.key);
@@ -525,99 +745,77 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
         }
       }
 
-      candidates = realProducts.filter(
-        (p) => (Boolean(p.is_best_seller) || effectiveBestIds.includes(p.id)) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
+      candidates = eligibleProducts.filter(
+        (p) => Boolean(p.is_best_seller) || effectiveBestIds.includes(p.id)
       );
       break;
     }
 
     case 'DISCOUNTS':
     case 'DEALS_AND_DISCOUNTS': {
-      candidates = realProducts.filter(
+      candidates = eligibleProducts.filter(
         (p) => (Boolean((p as any).is_discount) || orderedIds.includes(p.id)) &&
-          isDiscountActiveNow((p as any).discount_config) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
+          isDiscountActiveNow((p as any).discount_config)
       );
       if (candidates.length === 0 && orderedIds.length > 0) {
-        candidates = realProducts.filter(
-          (p) => orderedIds.includes(p.id) &&
-            (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-            p.in_stock !== false
-        );
+        candidates = eligibleProducts.filter((p) => orderedIds.includes(p.id));
       }
       break;
     }
 
     case 'TRENDING_NOW': {
-      candidates = realProducts.filter(
-        (p) => (Boolean(p.is_trending) || orderedIds.includes(p.id)) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
+      candidates = eligibleProducts.filter(
+        (p) => Boolean(p.is_trending) || orderedIds.includes(p.id)
       );
       break;
     }
 
     case 'NEW_ARRIVALS': {
-      candidates = realProducts.filter(
-        (p) => (Boolean(p.is_new_arrival) || orderedIds.includes(p.id) || !p.created_at || (Date.now() - new Date(p.created_at).getTime() < 60 * 24 * 3600 * 1000)) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
+      candidates = eligibleProducts.filter(
+        (p) =>
+          Boolean(p.is_new_arrival) ||
+          orderedIds.includes(p.id) ||
+          !p.created_at ||
+          Date.now() - new Date(p.created_at).getTime() < 60 * 24 * 3600 * 1000
       );
-      // Sort candidates by creation date descending so newly listed products are prioritized at the front
-      candidates = [...candidates].sort((a, b) => {
-        const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
-        return timeB - timeA;
-      });
+      candidates = sortProductsNewestFirst(candidates);
       break;
     }
 
     case 'HOT_SALES': {
-      candidates = realProducts.filter(
-        (p) => (Boolean(p.is_hot_sale) || orderedIds.includes(p.id)) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
+      candidates = eligibleProducts.filter(
+        (p) => Boolean(p.is_hot_sale) || orderedIds.includes(p.id)
       );
       break;
     }
 
     case 'FEATURED_PRODUCTS':
     case 'FEATURED': {
-      candidates = realProducts.filter(
-        (p) => (Boolean(p.is_featured) || orderedIds.includes(p.id)) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
+      candidates = eligibleProducts.filter(
+        (p) => Boolean(p.is_featured) || orderedIds.includes(p.id)
       );
       break;
     }
 
     case 'SAVE2OWN_FEATURED':
     case 'SAVE2OWN_PRODUCTS': {
-      candidates = realProducts.filter(
-        (p) => parsePriceNumber(p) >= 40000 &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false
-      );
+      candidates = eligibleProducts.filter((p) => parsePriceNumber(p) >= 40000);
       break;
     }
 
     default: {
-      const customMatches = realProducts.filter((p) => {
+      candidates = eligibleProducts.filter((p) => {
         const placement = getProductHomepagePlacement({ id: p.id, description: p.description });
-        const hasCustom = placement?.custom_section_ids?.includes(section.id) || placement?.custom_section_ids?.includes(section.key);
-        return (orderedIds.includes(p.id) || hasCustom) &&
-          (p.status === 'ACTIVE' || (p.status as any) === 'PUBLISHED') &&
-          p.in_stock !== false;
+        const hasCustom =
+          placement?.custom_section_ids?.includes(section.id) ||
+          placement?.custom_section_ids?.includes(section.key);
+        return orderedIds.includes(p.id) || Boolean(hasCustom);
       });
-      candidates = customMatches;
       break;
     }
   }
 
-  // Deduplicate and order by admin sequence if orderedIds is specified
+  // Deduplicate and preserve admin order when explicit orderedIds are configured
   if (orderedIds.length > 0) {
     const candidateMap = new Map(candidates.map((p) => [p.id, p]));
     const orderedCandidates: ProductSummary[] = [];
@@ -628,19 +826,18 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
         candidateMap.delete(id);
       }
     });
-    // Append remaining candidates that matched flags
     candidateMap.forEach((p) => orderedCandidates.push(p));
     candidates = orderedCandidates;
   }
 
-  // Respect admin configured display_limit if set, otherwise return all eligible candidates without an arbitrary 24 cap
-  const limit = mSec?.display_limit ?? section.display_limit;
-  return (typeof limit === 'number' && limit > 0) ? candidates.slice(0, limit) : candidates;
+  // Never impose an arbitrary 24-item cap on homepage sections
+  return deduplicateProducts(candidates);
 }
 
 export const homepageApi = {
-  getData: async (): Promise<HomepageData> => {
-    const realProducts = await fetchRealBackendProducts();
+  getData: async (options?: { forceRefresh?: boolean }): Promise<HomepageData> => {
+    const realProducts = await fetchRealBackendProducts(options);
+    const deletedIds = getDeletedProductIds();
 
     try {
       const { data } = await apiClient.get('/api/v1/homepage/');
@@ -654,7 +851,7 @@ export const homepageApi = {
             }))
           : DEFAULT_HERO_BANNERS;
 
-        const normalizedSections: HomepageSection[] = data.sections
+        const rawBackendSections: HomepageSection[] = data.sections
           .filter((s: any) => s && s.is_active !== false)
           .sort((a: any, b: any) => (a.sort_order ?? 99) - (b.sort_order ?? 99))
           .map((s: any) => {
@@ -669,19 +866,22 @@ export const homepageApi = {
             };
           });
 
+        const completeResult = ensureCompleteHomepageCatalogue(rawBackendSections, realProducts, deletedIds);
+
         try {
-          localStorage.setItem('dovi_cached_homepage_sections', JSON.stringify(normalizedSections));
+          localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(completeResult.sections));
         } catch { }
 
         return {
           banners: normalizedBanners.length > 0 ? normalizedBanners : DEFAULT_HERO_BANNERS,
-          sections: normalizedSections,
+          sections: completeResult.sections,
+          allProducts: completeResult.allProducts,
         };
       }
     } catch { }
 
     const rawSections = getMockSections();
-    const sections = rawSections
+    const builtSections = rawSections
       .filter((s) => s.is_active)
       .sort((a, b) => a.sort_order - b.sort_order)
       .map((s) => {
@@ -714,13 +914,16 @@ export const homepageApi = {
         };
       });
 
+    const completeResult = ensureCompleteHomepageCatalogue(builtSections, realProducts, deletedIds);
+
     try {
-      localStorage.setItem('dovi_cached_homepage_sections', JSON.stringify(sections));
+      localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(completeResult.sections));
     } catch { }
 
     return {
       banners: DEFAULT_HERO_BANNERS,
-      sections,
+      sections: completeResult.sections,
+      allProducts: completeResult.allProducts,
     };
   },
 
@@ -872,46 +1075,30 @@ export function getCachedHomepageSections(): HomepageSection[] {
     s.configuration?.layout === 'CATEGORY_PILLS' ||
     s.configuration?.layout === 'BRAND_GRID';
 
+  const completeCatalogue = getInstantCompleteCatalogue();
+  const deletedIds = getDeletedProductIds();
+
   try {
-    const cached = localStorage.getItem('dovi_cached_homepage_sections');
+    const cached = typeof localStorage !== 'undefined' ? localStorage.getItem(HOMEPAGE_SECTIONS_CACHE_KEY) : null;
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed
-          .filter((s: HomepageSection) => s.is_active && !isExcluded(s))
-          .map((s: HomepageSection) => ({
-            ...s,
-            products: (s.products || []).filter((p: any) => p && !String(p.id).startsWith('prod-')),
-          }));
+        const filtered = parsed.filter((s: HomepageSection) => s.is_active && !isExcluded(s));
+        return ensureCompleteHomepageCatalogue(filtered, completeCatalogue, deletedIds).sections;
       }
     }
   } catch { }
 
   try {
-    let cachedReal: ProductSummary[] = [];
-    try {
-      const fromSession = sessionStorage.getItem('dovi_real_products_cache');
-      if (fromSession) cachedReal = JSON.parse(fromSession);
-    } catch { }
-    if (!cachedReal || cachedReal.length === 0) {
-      try {
-        const fromLocal = localStorage.getItem('dovi_real_products_cache');
-        if (fromLocal) cachedReal = JSON.parse(fromLocal);
-      } catch { }
-    }
-    if (!cachedReal || cachedReal.length === 0) {
-      cachedReal = SEED_REAL_PRODUCTS;
-    }
-
-    const cleanReal = (cachedReal || []).filter((p: any) => p && !String(p.id).startsWith('prod-'));
     const rawSections = getMockSections();
-    return rawSections
+    const built = rawSections
       .filter((s) => s.is_active && !isExcluded(s))
       .sort((a, b) => a.sort_order - b.sort_order)
       .map((s) => ({
         ...s,
-        products: populateProductsForSection(s, cleanReal),
+        products: populateProductsForSection(s, completeCatalogue),
       }));
+    return ensureCompleteHomepageCatalogue(built, completeCatalogue, deletedIds).sections;
   } catch {
     return [];
   }

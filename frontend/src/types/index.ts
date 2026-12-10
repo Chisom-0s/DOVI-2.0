@@ -833,6 +833,7 @@ export interface HomepageSection {
 export interface HomepageData {
   banners: HomepageBanner[];
   sections: HomepageSection[];
+  allProducts?: ProductSummary[];
 }
 
 // ----------------------------------------------------------

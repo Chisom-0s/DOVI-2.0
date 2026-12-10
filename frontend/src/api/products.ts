@@ -1,6 +1,18 @@
 // Products API — GET /api/v1/products/*
 import apiClient, { normalizeApiError } from './client';
-import { normalizeBackendProductToSummary, fetchRealBackendProducts, SEED_REAL_PRODUCTS } from './homepage';
+import {
+  normalizeBackendProductToSummary,
+  fetchRealBackendProducts,
+  getInstantCompleteCatalogue,
+  invalidateCompleteCatalogueCache,
+  SEED_REAL_PRODUCTS,
+} from './homepage';
+import {
+  isEligibleStorefrontProduct,
+  deduplicateProducts,
+  sortProductsNewestFirst,
+  getDeletedProductIds,
+} from '@/utils/catalogueEligibility';
 import { normalizeUrl } from '@/utils/image';
 import { enrichProductWithDelivery } from '@/services/deliveryPricingService';
 import {
@@ -88,6 +100,7 @@ const PRODUCT_QUERY_CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes
 
 export function invalidateProductQueryCache(): void {
   productListQueryCache.clear();
+  invalidateCompleteCatalogueCache();
 }
 
 export const productsApi = {
@@ -143,19 +156,14 @@ export const productsApi = {
       }
       const rawList: any[] = Array.isArray(data) ? data : data.results;
 
-      let deletedIds: string[] = [];
-      try {
-        deletedIds = JSON.parse(localStorage.getItem('dovi_deleted_product_ids') || '[]');
-      } catch {}
+      const deletedIds = getDeletedProductIds();
 
-      let realProducts = rawList
-        .filter((p: any) => {
-          if (!p) return false;
-          if (deletedIds.includes(p.id)) return false;
-          if (p.status === 'ARCHIVED' || p.status === 'DELETED') return false;
-          return true;
-        })
-        .map((p) => normalizeBackendProductToSummary(p));
+      let realProducts = deduplicateProducts(
+        rawList
+          .filter((raw) => isEligibleStorefrontProduct(raw, deletedIds))
+          .map((p) => normalizeBackendProductToSummary(p))
+          .filter((p): p is ProductSummary => isEligibleStorefrontProduct(p, deletedIds))
+      );
 
       // Category filter fallback for products with embedded DOVI_CATEGORY metadata
       if (filters?.category || filters?.subcategory) {
@@ -174,6 +182,9 @@ export const productsApi = {
         realProducts = [...realProducts].sort((a, b) => (b.average_rating || 0) - (a.average_rating || 0));
       }
 
+      const totalCount = typeof data?.count === 'number' ? data.count : realProducts.length;
+      const hasNext = Boolean(data?.next) || (requestedPage * requestedPageSize < totalCount);
+
       const isDefaultView =
         !filters?.category &&
         !filters?.subcategory &&
@@ -184,7 +195,9 @@ export const productsApi = {
         !filters?.campaign &&
         !filters?.q &&
         requestedPage === 1;
-      if (isDefaultView && realProducts.length > 0) {
+      // Only mirror into dovi_real_products_cache when the entire unfiltered catalogue was returned.
+      // Never allow partial page calls (e.g. Save2Own's page_size=6) to poison the full catalogue cache.
+      if (isDefaultView && !hasNext && realProducts.length > 0) {
         try {
           const existingCached = JSON.parse(localStorage.getItem('dovi_real_products_cache') || '[]');
           const map = new Map<string, any>(Array.isArray(existingCached) ? existingCached.map((p: any) => [p.id, p]) : []);
@@ -194,9 +207,6 @@ export const productsApi = {
           localStorage.setItem('dovi_real_products_cache', JSON.stringify(merged));
         } catch {}
       }
-
-      const totalCount = typeof data?.count === 'number' ? data.count : realProducts.length;
-      const hasNext = Boolean(data?.next) || (requestedPage * requestedPageSize < totalCount);
 
       const result: PaginatedResponse<ProductSummary> = {
         count: totalCount,
@@ -293,88 +303,34 @@ export const productsApi = {
     }
   },
 
-  getAllPublished: async (filters?: ProductFilters): Promise<{ count: number; results: ProductSummary[] }> => {
-    // 1. Gather all cached products for instant 0ms mount
-    let list: ProductSummary[] = [];
-    try {
-      const fromSession = sessionStorage.getItem('dovi_real_products_cache');
-      if (fromSession) list = JSON.parse(fromSession);
-    } catch {}
-    if (!list || list.length === 0) {
-      try {
-        const fromLocal = localStorage.getItem('dovi_real_products_cache');
-        if (fromLocal) list = JSON.parse(fromLocal);
-      } catch {}
-    }
-
-    const mergedMap = new Map<string, ProductSummary>();
-    if (Array.isArray(list) && list.length > 0) {
-      list.forEach((p) => mergedMap.set(p.id, p));
+  getAllPublished: async (
+    filters?: ProductFilters,
+    options?: { forceRefresh?: boolean; skipLiveRevalidation?: boolean }
+  ): Promise<{ count: number; results: ProductSummary[] }> => {
+    // 1. Use the EXACT same complete eligible catalogue source as the Homepage.
+    //    Hydrate instantly (0 ms) when available, and trigger the single shared deduplicated
+    //    complete-catalogue live sync (which emits `dovi-catalogue-synced` on completion).
+    let allItems: ProductSummary[] = [];
+    if (options?.forceRefresh) {
+      allItems = await fetchRealBackendProducts({ forceRefresh: true });
     } else {
-      (SEED_REAL_PRODUCTS || []).forEach((p) => mergedMap.set(p.id, p));
-    }
-
-    // 2. True SWR Background Revalidation: Fetch complete live catalogue cleanly using page_size=100
-    const now = Date.now();
-    const lastSyncTime = Number(sessionStorage.getItem('dovi_real_products_cache_time') || '0');
-    const isStale = now - lastSyncTime > 60000; // 60s SWR revalidation threshold
-
-    if (isStale || mergedMap.size === 0) {
-      (async () => {
-        try {
-          let currentPage = 1;
-          let hasMore = true;
-          const liveMap = new Map<string, ProductSummary>();
-
-          while (hasMore && currentPage <= 10) {
-            const { data: pageData } = await apiClient.get('/api/v1/products/', {
-              params: { page: currentPage, page_size: 100 }
-            });
-            const rawList: any[] = pageData ? (Array.isArray(pageData) ? pageData : pageData?.results || []) : [];
-            if (rawList.length === 0) {
-              hasMore = false;
-              break;
-            }
-
-            rawList.forEach((p) => {
-              if (p && p.id && p.status !== 'ARCHIVED' && p.status !== 'DELETED') {
-                const norm = normalizeBackendProductToSummary(p);
-                liveMap.set(p.id, norm);
-              }
-            });
-
-            hasMore = Boolean(pageData?.next);
-            currentPage++;
-          }
-
-          if (liveMap.size > 0) {
-            const freshList = Array.from(liveMap.values());
-            sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(freshList));
-            sessionStorage.setItem('dovi_real_products_cache_time', String(Date.now()));
-            localStorage.setItem('dovi_real_products_cache', JSON.stringify(freshList));
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('dovi-products-updated'));
-            }
-          }
-        } catch (err: any) {
-          console.warn('Background SWR catalogue revalidation paused:', err?.message || err);
+      allItems = getInstantCompleteCatalogue();
+      if (!options?.skipLiveRevalidation) {
+        if (allItems.length === 0) {
+          allItems = await fetchRealBackendProducts();
+        } else {
+          void fetchRealBackendProducts().catch(() => {});
         }
-      })();
+      }
     }
 
-    const allItems = Array.from(mergedMap.values());
-    sessionStorage.setItem('dovi_real_products_cache', JSON.stringify(allItems));
-    localStorage.setItem('dovi_real_products_cache', JSON.stringify(allItems));
+    const deletedIds = getDeletedProductIds();
 
-    // Exclude deleted, archived, inactive items
-    let deletedIds: string[] = [];
-    try {
-      deletedIds = JSON.parse(localStorage.getItem('dovi_deleted_product_ids') || '[]');
-    } catch {}
-
-    let cleaned = allItems
-      .filter((p) => !deletedIds.includes(p.id) && p.status !== 'ARCHIVED' && p.status !== 'DELETED')
-      .map((p) => enrichProductWithCategory(enrichProductWithDelivery(p)));
+    let cleaned = deduplicateProducts(
+      allItems
+        .filter((p) => isEligibleStorefrontProduct(p, deletedIds))
+        .map((p) => enrichProductWithCategory(enrichProductWithDelivery(p)))
+    );
 
     // Apply category & subcategory filters across the entire catalogue
     if (filters?.category || filters?.subcategory) {
@@ -428,11 +384,7 @@ export const productsApi = {
 
     // Apply sorting across full catalogue
     if (filters?.sort === 'newest' || !filters?.sort) {
-      cleaned = [...cleaned].sort((a, b) => {
-        const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
-        const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
-        return timeB - timeA;
-      });
+      cleaned = sortProductsNewestFirst(cleaned);
     } else if (filters?.sort === 'price_asc') {
       cleaned = [...cleaned].sort((a, b) => {
         const pA = parseFloat(String(a.price || a.base_price || '0'));

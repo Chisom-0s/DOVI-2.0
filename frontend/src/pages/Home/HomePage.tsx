@@ -95,19 +95,31 @@ const ORDERED_SECTION_SLOTS: SectionSlotConfig[] = [
     ctaUrl: '/products?section=featured',
     ctaText: 'View All',
   },
+  {
+    key: 'ALL_PRODUCTS',
+    alternateKeys: ['sec-all-products'],
+    defaultTitle: 'All Products',
+    defaultSubtitle: 'Browse the complete DOVI catalogue',
+    defaultLayout: 'PRODUCT_GRID',
+    ctaUrl: '/products',
+    ctaText: 'View Marketplace',
+  },
 ];
 
+function buildSectionsMap(sections: HomepageSection[]): Record<string, HomepageSection> {
+  const map: Record<string, HomepageSection> = {};
+  for (const s of sections) {
+    map[s.key] = s;
+    if (s.id) map[s.id] = s;
+  }
+  return map;
+}
+
 export default function HomePage() {
-  // Mount with cached sections for immediate render
-  const [sectionsMap, setSectionsMap] = useState<Record<string, HomepageSection>>(() => {
-    const cached = getCachedHomepageSections();
-    const map: Record<string, HomepageSection> = {};
-    for (const s of cached) {
-      map[s.key] = s;
-      if (s.id) map[s.id] = s;
-    }
-    return map;
-  });
+  // Mount with cached sections hydrated from the complete eligible catalogue for instant render
+  const [sectionsMap, setSectionsMap] = useState<Record<string, HomepageSection>>(() =>
+    buildSectionsMap(getCachedHomepageSections())
+  );
 
   const [isLoading, setIsLoading] = useState<boolean>(() => Object.keys(sectionsMap).length === 0);
 
@@ -115,18 +127,13 @@ export default function HomePage() {
     let isMounted = true;
     let inFlightLoad: Promise<void> | null = null;
 
-    const loadHomeData = async () => {
-      if (inFlightLoad) return inFlightLoad;
+    const loadHomeData = async (forceRefresh = false) => {
+      if (inFlightLoad && !forceRefresh) return inFlightLoad;
       inFlightLoad = (async () => {
         try {
-          const data = await homepageApi.getData();
+          const data = await homepageApi.getData({ forceRefresh });
           if (isMounted && data && Array.isArray(data.sections)) {
-            const map: Record<string, HomepageSection> = {};
-            for (const s of data.sections) {
-              map[s.key] = s;
-              if (s.id) map[s.id] = s;
-            }
-            setSectionsMap(map);
+            setSectionsMap(buildSectionsMap(data.sections));
           }
         } catch (err) {
           console.error('Failed to load homepage data:', err);
@@ -140,17 +147,36 @@ export default function HomePage() {
       return inFlightLoad;
     };
 
-    loadHomeData();
+    const syncFromCachedCatalogue = () => {
+      if (!isMounted) return;
+      const latest = getCachedHomepageSections();
+      if (latest.length > 0) {
+        setSectionsMap(buildSectionsMap(latest));
+        setIsLoading(false);
+      }
+    };
 
-    window.addEventListener('dovi-merchandising-updated', loadHomeData);
-    window.addEventListener('dovi-homepage-placements-updated', loadHomeData);
-    window.addEventListener('dovi-products-updated', loadHomeData);
+    const handleMerchandisingUpdated = () => {
+      void loadHomeData(false);
+    };
+
+    const handleProductsUpdated = () => {
+      void loadHomeData(true);
+    };
+
+    void loadHomeData(false);
+
+    window.addEventListener('dovi-catalogue-synced', syncFromCachedCatalogue);
+    window.addEventListener('dovi-merchandising-updated', handleMerchandisingUpdated);
+    window.addEventListener('dovi-homepage-placements-updated', handleMerchandisingUpdated);
+    window.addEventListener('dovi-products-updated', handleProductsUpdated);
 
     return () => {
       isMounted = false;
-      window.removeEventListener('dovi-merchandising-updated', loadHomeData);
-      window.removeEventListener('dovi-homepage-placements-updated', loadHomeData);
-      window.removeEventListener('dovi-products-updated', loadHomeData);
+      window.removeEventListener('dovi-catalogue-synced', syncFromCachedCatalogue);
+      window.removeEventListener('dovi-merchandising-updated', handleMerchandisingUpdated);
+      window.removeEventListener('dovi-homepage-placements-updated', handleMerchandisingUpdated);
+      window.removeEventListener('dovi-products-updated', handleProductsUpdated);
     };
   }, []);
 
@@ -351,6 +377,7 @@ const sectionsListStyles: React.CSSProperties = {
   flexDirection: 'column',
   gap: 'var(--space-8)',
   width: '100%',
+  minWidth: 0,
 };
 
 const sectionWrapperStyles: React.CSSProperties = {
@@ -358,6 +385,7 @@ const sectionWrapperStyles: React.CSSProperties = {
   flexDirection: 'column',
   gap: 'var(--space-4)',
   width: '100%',
+  minWidth: 0,
 };
 
 const sectionHeaderStyles: React.CSSProperties = {
