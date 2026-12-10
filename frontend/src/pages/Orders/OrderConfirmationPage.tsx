@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ordersApi } from '@/api/orders';
-import {
-  SHIPMENT_STATUS_LABELS,
-  PARCEL_CLASSIFICATION_LABELS,
-} from '@/services/deliveryPricingService';
+import { PARCEL_CLASSIFICATION_LABELS } from '@/services/deliveryPricingService';
+import { getSimplifiedCustomerOrderStatus } from '@/utils/orderStatus';
 import { getProductImageUrl, getProductFallbackImage } from '@/utils/image';
-import type { Order, ShipmentFulfillmentStatus } from '@/types';
+import type { Order } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 
 // ----------------------------------------------------------
@@ -108,20 +106,25 @@ export default function OrderConfirmationPage() {
             <span style={cardValueStyles}>{order.reference}</span>
           </div>
           <div style={cardRowStyles}>
-            <span style={cardLabelStyles}>Fulfillment Status</span>
-            <span
-              className="status-badge"
-              style={{
-                backgroundColor: statusColor(order.status).bg,
-                color: statusColor(order.status).text,
-                padding: '2px 8px',
-                borderRadius: '999px',
-                fontWeight: 700,
-              }}
-            >
-              {SHIPMENT_STATUS_LABELS[order.status as ShipmentFulfillmentStatus] ||
-                order.status.replace(/_/g, ' ')}
-            </span>
+            <span style={cardLabelStyles}>Order Status</span>
+            {(() => {
+              const statusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
+              return (
+                <span
+                  className="status-badge"
+                  style={{
+                    backgroundColor: statusInfo.bg,
+                    color: statusInfo.text,
+                    border: `1px solid ${statusInfo.border}`,
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    fontWeight: 700,
+                  }}
+                >
+                  {statusInfo.label}
+                </span>
+              );
+            })()}
           </div>
           <div style={cardRowStyles}>
             <span style={cardLabelStyles}>Delivery Type</span>
@@ -227,25 +230,6 @@ export default function OrderConfirmationPage() {
       </div>
     </div>
   );
-}
-
-// Helpers
-function statusColor(status: string) {
-  switch (status) {
-    case 'PAID':
-    case 'DELIVERED':
-    case 'COMPLETED':
-      return { bg: 'rgba(46, 213, 115, 0.12)', text: 'var(--color-success)' };
-    case 'CANCELLED':
-    case 'REFUNDED':
-      return { bg: 'rgba(231, 76, 60, 0.12)', text: 'var(--color-danger)' };
-    case 'PENDING_PAYMENT':
-    case 'PROCESSING':
-    case 'AWAITING_DELIVERY_CONFIRMATION':
-      return { bg: 'rgba(255, 165, 2, 0.12)', text: 'var(--color-warning)' };
-    default:
-      return { bg: 'rgba(255, 122, 0, 0.12)', text: 'var(--color-primary)' };
-  }
 }
 
 // Styling

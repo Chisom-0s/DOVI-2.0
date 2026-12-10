@@ -1,5 +1,5 @@
 import { resolveOrderDisplay } from '@/utils/orderImageHelper';
-import { getCustomerPaymentStatusInfo, getCustomerFulfillmentStatusInfo } from '@/utils/orderStatus';
+import { getSimplifiedCustomerOrderStatus } from '@/utils/orderStatus';
 import { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -151,37 +151,38 @@ export default function OrderHistoryPage() {
 
                   <div style={orderCenterStyles}>
                     {(() => {
-                      const fulfillInfo = getCustomerFulfillmentStatusInfo(order.fulfillment_status, order.status);
-                      const payInfo = getCustomerPaymentStatusInfo(order.payment_status);
+                      const statusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
                       return (
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                           <span
                             className="status-badge"
                             style={{
-                              backgroundColor: fulfillInfo.bg,
-                              color: fulfillInfo.text,
-                              border: `1px solid ${fulfillInfo.border}`,
+                              backgroundColor: statusInfo.bg,
+                              color: statusInfo.text,
+                              border: `1px solid ${statusInfo.border}`,
                               fontSize: '11px',
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: '4px',
+                              fontWeight: 700,
+                              padding: '3px 10px',
+                              borderRadius: '999px',
                             }}
                           >
-                            Order: {fulfillInfo.label}
+                            {statusInfo.label}
                           </span>
-                          <span
-                            style={{
-                              backgroundColor: payInfo.bg,
-                              color: payInfo.text,
-                              border: `1px solid ${payInfo.border}`,
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: '4px',
-                            }}
-                          >
-                            Payment: {payInfo.label}
-                          </span>
+                          {statusInfo.isPaymentRejected && (
+                            <span
+                              style={{
+                                backgroundColor: '#fef2f2',
+                                color: '#dc2626',
+                                border: '1px solid #fecaca',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                              }}
+                            >
+                              Receipt Rejected
+                            </span>
+                          )}
                         </div>
                       );
                     })()}

@@ -115,17 +115,23 @@ async function createBackendOrderFallback(
   addressObj: Partial<Address> | null | undefined,
   fallbackCity: string,
   fallbackState: string,
-  rawItems: any[]
+  rawItems: any[],
+  pricing?: { subtotal?: string; delivery_fee?: string; total_amount?: string }
 ): Promise<{ orderRef?: string; backendOrderId?: string }> {
   try {
+    const city = addressObj?.city || fallbackCity || '';
+    const state = addressObj?.state || fallbackState || '';
     const { data } = await apiClient.post('/api/v1/orders/', {
       shipping_address_line_1:
-        addressObj?.address_line_1 || `${fallbackCity || 'Lagos'}, ${fallbackState || 'Lagos'}`,
+        addressObj?.address_line_1 || [city, state].filter(Boolean).join(', '),
       shipping_address_line_2: addressObj?.address_line_2 || '',
-      shipping_city: addressObj?.city || fallbackCity || 'Lagos',
-      shipping_state: addressObj?.state || fallbackState || 'Lagos',
+      shipping_city: city,
+      shipping_state: state,
       shipping_postal_code: addressObj?.postal_code || '',
       shipping_country: addressObj?.country || 'Nigeria',
+      ...(pricing?.subtotal ? { subtotal: pricing.subtotal } : {}),
+      ...(pricing?.delivery_fee ? { delivery_fee: pricing.delivery_fee } : {}),
+      ...(pricing?.total_amount ? { total_amount: pricing.total_amount } : {}),
       items: (rawItems || []).map((ci: any) => ({
         product_id: ci.product_id || (typeof ci.product === 'object' ? ci.product?.id : ci.product),
         variant_id: typeof ci.variant === 'object' ? ci.variant?.id : ci.variant,
@@ -206,6 +212,10 @@ export const checkoutApi = {
         state: destState,
         country: 'Nigeria',
       };
+      const calculatedFeeStr =
+        calc && calc.total_delivery_fee !== null ? String(calc.total_delivery_fee) : undefined;
+      const calculatedTotalStr =
+        calc && calc.total_payable !== null ? String(calc.total_payable) : undefined;
       const { data } = await apiClient.post('/api/v1/checkout/', {
         delivery_address_id: payload.delivery_address_id,
         delivery_address: addressPayload,
@@ -214,6 +224,13 @@ export const checkoutApi = {
         vendor_delivery_selections: payload.vendor_delivery_selections,
         cart_snapshot: effectiveCartSnapshot,
         items: effectiveCartSnapshot?.items,
+        shipping_address_line_1: addressPayload.address_line_1 || destAddr,
+        shipping_city: destCity,
+        shipping_state: destState,
+        shipping_country: addressPayload.country || 'Nigeria',
+        subtotal: String(subtotalNum),
+        delivery_fee: calculatedFeeStr,
+        total_amount: calculatedTotalStr,
       });
 
       const sessionId = String(data.id);
@@ -509,7 +526,29 @@ export const checkoutApi = {
       : overlay?.delivery_address?.full_name || undefined;
 
     try {
-      const { data } = await apiClient.post(`/api/v1/checkout/${id}/confirm/`, payload);
+      const confirmPayload: Record<string, any> = {
+        ...payload,
+        ...(overlay?.delivery_calculation?.total_delivery_fee !== null &&
+        overlay?.delivery_calculation?.total_delivery_fee !== undefined
+          ? {
+              delivery_fee: String(overlay.delivery_calculation.total_delivery_fee),
+              subtotal: overlay.subtotal,
+              total_amount:
+                overlay.delivery_calculation.total_payable !== null
+                  ? String(overlay.delivery_calculation.total_payable)
+                  : overlay.subtotal,
+            }
+          : {}),
+        ...(overlay?.delivery_address
+          ? {
+              shipping_address_line_1: overlay.delivery_address.address_line_1,
+              shipping_city: overlay.delivery_address.city,
+              shipping_state: overlay.delivery_address.state,
+              shipping_country: overlay.delivery_address.country || 'Nigeria',
+            }
+          : {}),
+      };
+      const { data } = await apiClient.post(`/api/v1/checkout/${id}/confirm/`, confirmPayload);
       const orderRef = data.order_reference;
 
       if (overlay && overlay.delivery_calculation) {
@@ -613,7 +652,18 @@ export const checkoutApi = {
           overlay.delivery_address,
           overlay.delivery_calculation.destination_city,
           overlay.delivery_calculation.destination_state,
-          fallbackItems
+          fallbackItems,
+          {
+            subtotal: overlay.subtotal,
+            delivery_fee:
+              overlay.delivery_calculation.total_delivery_fee !== null
+                ? String(overlay.delivery_calculation.total_delivery_fee)
+                : undefined,
+            total_amount:
+              overlay.delivery_calculation.total_payable !== null
+                ? String(overlay.delivery_calculation.total_payable)
+                : overlay.subtotal,
+          }
         );
         if (created.orderRef) {
           orderRef = created.orderRef;

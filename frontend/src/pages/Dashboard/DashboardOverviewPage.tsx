@@ -1,5 +1,5 @@
 import { resolveOrderDisplay } from '@/utils/orderImageHelper';
-import { getCustomerPaymentStatusInfo, getCustomerFulfillmentStatusInfo } from '@/utils/orderStatus';
+import { getSimplifiedCustomerOrderStatus } from '@/utils/orderStatus';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -192,8 +192,7 @@ export default function DashboardOverviewPage() {
           ) : (
             <div style={listContainerStyles}>
               {recentOrders.map((order) => {
-                const payBadge = getPaymentBadgeInfo(order.payment_status);
-                const fulfillBadge = getFulfillmentBadgeInfo(order.status, order.fulfillment_status);
+                const statusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
                 const display = resolveOrderDisplay(order);
                 const thumbUrl = display.primaryImageUrl;
                 const productName = display.primaryProductName;
@@ -289,33 +288,20 @@ export default function DashboardOverviewPage() {
                           )}
                         </p>
 
-                        {/* Status Badges */}
+                        {/* Simplified Order Status Badge */}
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
                           <span
                             style={{
                               fontSize: '10px',
-                              fontWeight: 600,
+                              fontWeight: 700,
                               padding: '2px 8px',
-                              borderRadius: '4px',
-                              backgroundColor: payBadge.bg,
-                              color: payBadge.text,
-                              border: `1px solid ${payBadge.border}`,
+                              borderRadius: '999px',
+                              backgroundColor: statusInfo.bg,
+                              color: statusInfo.text,
+                              border: `1px solid ${statusInfo.border}`,
                             }}
                           >
-                            {payBadge.label}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: '10px',
-                              fontWeight: 600,
-                              padding: '2px 8px',
-                              borderRadius: '4px',
-                              backgroundColor: fulfillBadge.bg,
-                              color: fulfillBadge.text,
-                              border: `1px solid ${fulfillBadge.border}`,
-                            }}
-                          >
-                            {fulfillBadge.label}
+                            {statusInfo.label}
                           </span>
                         </div>
                       </div>
@@ -384,17 +370,6 @@ export default function DashboardOverviewPage() {
       </div>
     </div>
   );
-}
-
-// Helpers
-function getPaymentBadgeInfo(paymentStatus?: string) {
-  const info = getCustomerPaymentStatusInfo(paymentStatus);
-  return { label: `Payment: ${info.label}`, bg: info.bg, text: info.text, border: info.border };
-}
-
-function getFulfillmentBadgeInfo(status?: string, hubStatus?: string) {
-  const info = getCustomerFulfillmentStatusInfo(hubStatus, status);
-  return { label: `Order: ${info.label}`, bg: info.bg, text: info.text, border: info.border };
 }
 
 // Styling

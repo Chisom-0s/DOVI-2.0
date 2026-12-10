@@ -187,8 +187,10 @@ export default function PaymentsPage() {
 
     setIsProcessingAction(true);
     try {
-      await adminApi.verifyPayment(payment.id || payment.order_reference || '');
-      toast.success(`Payment for order ${payment.order_reference} approved! Order updated to Processing.`);
+      await adminApi.verifyPayment(payment.id || payment.order_reference || '', {
+        orderId: payment.order_reference || payment.order_id,
+      });
+      toast.success(`Payment for order ${payment.order_reference} approved!`);
       if (selectedPayment?.id === payment.id) {
         setSelectedPayment(null);
       }
@@ -490,7 +492,7 @@ export default function PaymentsPage() {
 
       {/* Verification Notice */}
       <div style={infoAlertStyles}>
-        💳 <strong>Manual Bank Transfer Verification:</strong> DOVI operates strictly on verified bank transfers. When a customer submits their payment receipt, compare it against your bank statement before approving. Approving a payment will immediately advance the customer&apos;s order to Processing.
+        💳 <strong>Manual Bank Transfer Verification:</strong> DOVI operates strictly on verified bank transfers. When a customer submits their payment receipt, compare it against your bank statement before approving. Approving a payment will immediately mark the customer&apos;s order as Payment Approved.
       </div>
 
       {/* Payments Table */}

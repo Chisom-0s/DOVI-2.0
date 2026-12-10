@@ -301,13 +301,15 @@ export default function CheckoutSessionPage() {
         return;
       }
 
-      // Submit payment evidence (linking to payment_session_id)
+      // Submit payment evidence (linking to payment_session_id and preserving authoritative delivery fee)
       await paymentsApi.submitPaymentEvidence({
         order_reference: orderRef,
         sender_bank: effectiveBank,
         sender_account_name: senderAccountName.trim(),
         transaction_reference: transactionRef.trim() || orderRef,
         amount: session.total,
+        subtotal: session.subtotal,
+        delivery_fee: session.delivery_fee,
         currency: 'NGN',
         payment_proof_url: uploadedProofUrl,
         payment_session_id: paymentSession?.id,

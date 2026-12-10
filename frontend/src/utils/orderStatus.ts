@@ -1,10 +1,16 @@
 export type CustomerPaymentStatus =
-  | 'Awaiting Payment'
+  | 'Payment Pending'
   | 'Pending Verification'
-  | 'Payment Confirmed'
+  | 'Payment Approved'
   | 'Payment Rejected'
   | 'Refund Pending'
   | 'Refunded';
+
+export type SimplifiedOrderStage =
+  | 'PAYMENT_PENDING'
+  | 'PAYMENT_APPROVED'
+  | 'DELIVERED'
+  | 'CANCELLED';
 
 export interface StatusBadgeConfig {
   label: string;
@@ -13,8 +19,142 @@ export interface StatusBadgeConfig {
   border: string;
 }
 
+export interface SimplifiedOrderStatusInfo extends StatusBadgeConfig {
+  stage: SimplifiedOrderStage;
+  description: string;
+  stepIndex: number; // 0 = Payment Pending, 1 = Payment Approved, 2 = Delivered, -1 = Cancelled
+  isPaid: boolean;
+  isDelivered: boolean;
+  isCancelled: boolean;
+  isPaymentRejected: boolean;
+  isPaymentUnderReview: boolean;
+}
+
+const PAID_PAYMENT_STATES = new Set([
+  'PAID',
+  'VERIFIED',
+  'PAYMENT_VERIFIED',
+  'CONFIRMED',
+  'PAYMENT_CONFIRMED',
+  'SUCCESS',
+  'SUCCESSFUL',
+]);
+
+const PAID_ORDER_STATES = new Set([
+  'PAID',
+  'PROCESSING',
+  'READY_FOR_DISPATCH',
+  'DISPATCHED',
+  'SHIPPED',
+  'IN_TRANSIT',
+  'OUT_FOR_DELIVERY',
+  'IN_FULFILMENT',
+  'CONFIRMED',
+]);
+
+const DELIVERED_ORDER_STATES = new Set(['DELIVERED', 'RECEIVED', 'COMPLETED']);
+const CANCELLED_ORDER_STATES = new Set(['CANCELLED', 'REFUNDED']);
+const REJECTED_PAYMENT_STATES = new Set(['REJECTED', 'PAYMENT_REJECTED', 'FAILED']);
+const UNDER_REVIEW_PAYMENT_STATES = new Set([
+  'PENDING_VERIFICATION',
+  'AWAITING_PAYMENT_VERIFICATION',
+  'UNDER_VERIFICATION',
+  'EVIDENCE_SUBMITTED',
+]);
+
+/**
+ * Derives the simplified customer-facing order status from existing order and payment records:
+ *   - Payment Pending
+ *   - Payment Approved
+ *   - Delivered
+ * (and Cancelled if cancelled/refunded).
+ *
+ * Approving payment NEVER automatically marks an order as Delivered.
+ */
+export function getSimplifiedCustomerOrderStatus(
+  orderStatus?: string | null,
+  paymentStatus?: string | null
+): SimplifiedOrderStatusInfo {
+  const o = String(orderStatus || '').toUpperCase().trim();
+  const p = String(paymentStatus || '').toUpperCase().trim();
+
+  const isPaymentRejected = REJECTED_PAYMENT_STATES.has(p);
+  const isPaymentUnderReview = UNDER_REVIEW_PAYMENT_STATES.has(p);
+
+  if (CANCELLED_ORDER_STATES.has(o)) {
+    return {
+      stage: 'CANCELLED',
+      label: 'Cancelled',
+      description: 'This order has been cancelled.',
+      stepIndex: -1,
+      bg: '#fef2f2',
+      text: '#dc2626',
+      border: '#fecaca',
+      isPaid: PAID_PAYMENT_STATES.has(p),
+      isDelivered: false,
+      isCancelled: true,
+      isPaymentRejected,
+      isPaymentUnderReview: false,
+    };
+  }
+
+  if (DELIVERED_ORDER_STATES.has(o)) {
+    return {
+      stage: 'DELIVERED',
+      label: 'Delivered',
+      description: 'Your order has been delivered.',
+      stepIndex: 2,
+      bg: '#ecfdf5',
+      text: '#059669',
+      border: '#a7f3d0',
+      isPaid: true,
+      isDelivered: true,
+      isCancelled: false,
+      isPaymentRejected: false,
+      isPaymentUnderReview: false,
+    };
+  }
+
+  const isPaid = PAID_PAYMENT_STATES.has(p) || PAID_ORDER_STATES.has(o);
+  if (isPaid) {
+    return {
+      stage: 'PAYMENT_APPROVED',
+      label: 'Payment Approved',
+      description: 'Your payment has been approved. Your order is confirmed for delivery.',
+      stepIndex: 1,
+      bg: '#eff6ff',
+      text: '#1d4ed8',
+      border: '#bfdbfe',
+      isPaid: true,
+      isDelivered: false,
+      isCancelled: false,
+      isPaymentRejected: false,
+      isPaymentUnderReview: false,
+    };
+  }
+
+  return {
+    stage: 'PAYMENT_PENDING',
+    label: 'Payment Pending',
+    description: isPaymentRejected
+      ? 'Payment could not be verified. Please resubmit your payment proof.'
+      : isPaymentUnderReview
+      ? 'Your payment proof has been received and is awaiting admin verification.'
+      : 'Awaiting payment confirmation for your order.',
+    stepIndex: 0,
+    bg: '#fffbeb',
+    text: '#d97706',
+    border: '#fde68a',
+    isPaid: false,
+    isDelivered: false,
+    isCancelled: false,
+    isPaymentRejected,
+    isPaymentUnderReview,
+  };
+}
+
 export function getCustomerPaymentStatusInfo(paymentStatus?: string): StatusBadgeConfig {
-  const s = (paymentStatus || 'AWAITING_PAYMENT').toUpperCase();
+  const s = (paymentStatus || 'PENDING_PAYMENT').toUpperCase();
   switch (s) {
     case 'PAID':
     case 'VERIFIED':
@@ -24,7 +164,7 @@ export function getCustomerPaymentStatusInfo(paymentStatus?: string): StatusBadg
     case 'SUCCESS':
     case 'SUCCESSFUL':
       return {
-        label: 'Payment Confirmed',
+        label: 'Payment Approved',
         bg: '#ecfdf5',
         text: '#059669',
         border: '#a7f3d0',
@@ -34,10 +174,10 @@ export function getCustomerPaymentStatusInfo(paymentStatus?: string): StatusBadg
     case 'UNDER_VERIFICATION':
     case 'EVIDENCE_SUBMITTED':
       return {
-        label: 'Pending Verification',
-        bg: '#eff6ff',
-        text: '#2563eb',
-        border: '#bfdbfe',
+        label: 'Payment Pending',
+        bg: '#fffbeb',
+        text: '#d97706',
+        border: '#fde68a',
       };
     case 'REJECTED':
     case 'PAYMENT_REJECTED':
@@ -69,7 +209,7 @@ export function getCustomerPaymentStatusInfo(paymentStatus?: string): StatusBadg
     case 'AWAITING_PAYMENT':
     default:
       return {
-        label: 'Awaiting Payment',
+        label: 'Payment Pending',
         bg: '#fffbeb',
         text: '#d97706',
         border: '#fde68a',
@@ -77,79 +217,19 @@ export function getCustomerPaymentStatusInfo(paymentStatus?: string): StatusBadg
   }
 }
 
-export function getCustomerFulfillmentStatusInfo(fulfillmentStatus?: string, orderStatus?: string): StatusBadgeConfig {
-  let raw = (fulfillmentStatus || orderStatus || 'ORDER_PLACED').toUpperCase();
-  if (raw === 'PENDING_PAYMENT' || raw === 'PENDING') {
-    raw = 'ORDER_PLACED';
-  }
-
-  switch (raw) {
-    case 'DELIVERED':
-    case 'RECEIVED':
-    case 'COMPLETED':
-      return {
-        label: 'Delivered',
-        bg: '#ecfdf5',
-        text: '#059669',
-        border: '#a7f3d0',
-      };
-    case 'OUT_FOR_DELIVERY':
-      return {
-        label: 'Out for Delivery',
-        bg: '#f0fdf4',
-        text: '#16a34a',
-        border: '#bbf7d0',
-      };
-    case 'DISPATCHED':
-    case 'SHIPPED':
-    case 'IN_TRANSIT':
-      return {
-        label: 'Dispatched',
-        bg: '#f0f9ff',
-        text: '#0284c7',
-        border: '#bae6fd',
-      };
-    case 'READY_FOR_DISPATCH':
-    case 'PACKAGED':
-    case 'READY_FOR_PACKAGING':
-      return {
-        label: 'Ready for Dispatch',
-        bg: '#fdf4ff',
-        text: '#9333ea',
-        border: '#f0abfc',
-      };
-    case 'PROCESSING':
-    case 'SOURCING_PRODUCTS':
-    case 'AWAITING_PRODUCTS_AT_HUB':
-    case 'PRODUCTS_RECEIVED':
-    case 'QUALITY_CHECK':
-      return {
-        label: 'Processing',
-        bg: '#faf5ff',
-        text: '#7c3aed',
-        border: '#e9d5ff',
-      };
-    case 'CANCELLED':
-      return {
-        label: 'Cancelled',
-        bg: '#fef2f2',
-        text: '#dc2626',
-        border: '#fecaca',
-      };
-    case 'AWAITING_DELIVERY':
-      return {
-        label: 'Awaiting Delivery',
-        bg: '#eff6ff',
-        text: '#1d4ed8',
-        border: '#bfdbfe',
-      };
-    case 'ORDER_PLACED':
-    default:
-      return {
-        label: 'Order Placed',
-        bg: '#f8fafc',
-        text: '#334155',
-        border: '#cbd5e1',
-      };
-  }
+export function getCustomerFulfillmentStatusInfo(
+  fulfillmentStatus?: string,
+  orderStatus?: string,
+  paymentStatus?: string
+): StatusBadgeConfig {
+  const simplified = getSimplifiedCustomerOrderStatus(
+    orderStatus || fulfillmentStatus,
+    paymentStatus
+  );
+  return {
+    label: simplified.label,
+    bg: simplified.bg,
+    text: simplified.text,
+    border: simplified.border,
+  };
 }

@@ -319,6 +319,8 @@ export const paymentsApi = {
     sender_account_name: string;
     transaction_reference?: string;
     amount: string;
+    subtotal?: string;
+    delivery_fee?: string;
     currency?: string;
     payment_proof_url?: string;
     payment_session_id?: string;
@@ -348,6 +350,8 @@ export const paymentsApi = {
       provider: 'BANK_TRANSFER',
       status: 'PENDING_VERIFICATION',
       amount: payload.amount,
+      ...(payload.subtotal !== undefined ? { subtotal: payload.subtotal } : {}),
+      ...(payload.delivery_fee !== undefined ? { delivery_fee: payload.delivery_fee } : {}),
       currency: payload.currency || 'NGN',
       sender_bank: payload.sender_bank,
       sender_account_name: payload.sender_account_name,

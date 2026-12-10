@@ -705,7 +705,7 @@ class AdminPaymentVerifyAPIView(views.APIView):
                 ord_obj['payment_status'] = 'PAID'
                 curr_f = ord_obj.get('status')
                 if curr_f in ('PENDING_PAYMENT', 'ORDER_PLACED', None, ''):
-                    ord_obj['status'] = 'PROCESSING'
+                    ord_obj['status'] = 'PAID'
                 ord_obj['fulfillment_status'] = ord_obj.get('status')
                 ord_obj['verified_at'] = now_iso
                 ord_obj['verified_by'] = admin_email
@@ -879,6 +879,7 @@ class OrderTransitionAPIView(views.APIView):
 
     VALID_STATUSES = [
         'ORDER_PLACED',
+        'PAID',
         'PROCESSING',
         'READY_FOR_DISPATCH',
         'DISPATCHED',
@@ -930,17 +931,21 @@ class OrderTransitionAPIView(views.APIView):
             if notes:
                 matched['fulfillment_notes'] = notes
 
-            # Synchronize single-shipment orders
+            # Synchronize shipments on delivery or for single-shipment orders
             shipments_map = store.get('order_shipments', {})
             ref = matched.get('reference') or matched.get('reference_code') or matched.get('id')
             shipments = shipments_map.get(ref) or shipments_map.get(matched.get('id'))
-            if isinstance(shipments, list) and len(shipments) == 1:
-                shipments[0]['status'] = new_status
-                shipments[0]['updated_at'] = now_iso
-                if new_status == 'DISPATCHED' and not shipments[0].get('dispatched_at'):
-                    shipments[0]['dispatched_at'] = now_iso
-                elif new_status == 'DELIVERED':
-                    shipments[0]['delivered_at'] = now_iso
+            if isinstance(shipments, list) and len(shipments) > 0:
+                if new_status == 'DELIVERED':
+                    for sh in shipments:
+                        sh['status'] = 'DELIVERED'
+                        sh['updated_at'] = now_iso
+                        sh['delivered_at'] = sh.get('delivered_at') or now_iso
+                elif len(shipments) == 1:
+                    shipments[0]['status'] = new_status
+                    shipments[0]['updated_at'] = now_iso
+                    if new_status == 'DISPATCHED' and not shipments[0].get('dispatched_at'):
+                        shipments[0]['dispatched_at'] = now_iso
         else:
             matched = {
                 'id': order_id,

@@ -1,4 +1,4 @@
-import { getCustomerPaymentStatusInfo, getCustomerFulfillmentStatusInfo } from '@/utils/orderStatus';
+import { getSimplifiedCustomerOrderStatus } from '@/utils/orderStatus';
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -6,39 +6,21 @@ import { ordersApi } from '@/api/orders';
 import { paymentsApi } from '@/api/payments';
 import type { PaymentAccount } from '@/types';
 import { deliveryApi } from '@/api/delivery';
-import {
-  SHIPMENT_STATUS_LABELS,
-  SHIPMENT_STATUS_ORDER,
-  PARCEL_CLASSIFICATION_LABELS,
-} from '@/services/deliveryPricingService';
+import { PARCEL_CLASSIFICATION_LABELS } from '@/services/deliveryPricingService';
 import type {
   Order,
   DeliveryGroup,
   DeliveryStatus,
   OrderShipment,
-  ShipmentFulfillmentStatus,
 } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 import { normalizeUrl } from '@/utils/image';
 
-const TIMELINE_KEY_STEPS: ShipmentFulfillmentStatus[] = [
-  'ORDER_PLACED',
-  'PROCESSING',
-  'READY_FOR_DISPATCH',
-  'DISPATCHED',
-  'OUT_FOR_DELIVERY',
-  'DELIVERED',
-];
-
-const STATUS_DESCRIPTIONS: Record<string, string> = {
-  ORDER_PLACED: 'Your order has been placed and received by our team.',
-  PROCESSING: 'Your order is being sourced and prepared.',
-  READY_FOR_DISPATCH: 'Your order is packed and ready for dispatch.',
-  DISPATCHED: 'Your order has been dispatched and is on its way.',
-  OUT_FOR_DELIVERY: 'Your order is out for final delivery to your address.',
-  DELIVERED: 'Your order has been delivered.',
-  CANCELLED: 'This order has been cancelled.',
-};
+const CUSTOMER_ORDER_STEPS = [
+  { key: 'PAYMENT_PENDING', label: 'Payment Pending' },
+  { key: 'PAYMENT_APPROVED', label: 'Payment Approved' },
+  { key: 'DELIVERED', label: 'Delivered' },
+] as const;
 
 
 const NIGERIAN_BANKS = [
@@ -306,43 +288,141 @@ export default function OrderDetailPage() {
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           {(() => {
-            const fulfillInfo = getCustomerFulfillmentStatusInfo(order.fulfillment_status, order.status);
-            const payInfo = getCustomerPaymentStatusInfo(order.payment_status);
+            const statusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
             return (
-              <>
-                <span
-                  style={{
-                    backgroundColor: fulfillInfo.bg,
-                    color: fulfillInfo.text,
-                    border: `1px solid ${fulfillInfo.border}`,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '6px 14px',
-                    borderRadius: 'var(--radius-full)',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  Order Status: {fulfillInfo.label}
-                </span>
-                <span
-                  style={{
-                    backgroundColor: payInfo.bg,
-                    color: payInfo.text,
-                    border: `1px solid ${payInfo.border}`,
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '6px 14px',
-                    borderRadius: 'var(--radius-full)',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  Payment Status: {payInfo.label}
-                </span>
-              </>
+              <span
+                style={{
+                  backgroundColor: statusInfo.bg,
+                  color: statusInfo.text,
+                  border: `1px solid ${statusInfo.border}`,
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  padding: '6px 14px',
+                  borderRadius: 'var(--radius-full)',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {statusInfo.label}
+              </span>
             );
           })()}
         </div>
       </div>
+
+      {/* SIMPLIFIED 3-STAGE ORDER STATUS TRACKER */}
+      {(() => {
+        const statusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
+        return (
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              border: '1px solid var(--color-border)',
+              borderRadius: 'var(--radius-lg)',
+              padding: '18px 20px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '8px',
+                marginBottom: '14px',
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--color-text)' }}>
+                  Order Status
+                </h2>
+                <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                  {statusInfo.description}
+                </p>
+              </div>
+              <span
+                style={{
+                  backgroundColor: statusInfo.bg,
+                  color: statusInfo.text,
+                  border: `1px solid ${statusInfo.border}`,
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '4px 12px',
+                  borderRadius: '999px',
+                  textTransform: 'uppercase',
+                }}
+              >
+                {statusInfo.label}
+              </span>
+            </div>
+
+            {statusInfo.isCancelled ? (
+              <div
+                style={{
+                  padding: '12px 16px',
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  borderRadius: '8px',
+                  color: '#991b1b',
+                }}
+              >
+                <strong style={{ display: 'block', fontSize: '13px', marginBottom: '2px' }}>
+                  ✕ Order Cancelled
+                </strong>
+                <span style={{ fontSize: '12px', color: '#b91c1c' }}>
+                  This order has been cancelled and is no longer active.
+                </span>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, 1fr)',
+                  gap: '10px',
+                }}
+              >
+                {CUSTOMER_ORDER_STEPS.map((step, idx) => {
+                  const isCompleted = statusInfo.stepIndex >= idx;
+                  const isCurrent = statusInfo.stepIndex === idx;
+                  return (
+                    <div
+                      key={step.key}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: `1px solid ${
+                          isCurrent
+                            ? 'var(--color-primary)'
+                            : isCompleted
+                            ? '#86efac'
+                            : '#e2e8f0'
+                        }`,
+                        backgroundColor: isCurrent
+                          ? '#fff7ed'
+                          : isCompleted
+                          ? '#f0fdf4'
+                          : '#f8fafc',
+                        fontSize: '12px',
+                        fontWeight: isCurrent || isCompleted ? 700 : 500,
+                        color: isCurrent
+                          ? '#9a3412'
+                          : isCompleted
+                          ? '#166534'
+                          : '#94a3b8',
+                        textAlign: 'center',
+                      }}
+                    >
+                      <div style={{ fontSize: '10px', marginBottom: '2px' }}>
+                        {isCompleted ? `✓ Step ${idx + 1}` : `Step ${idx + 1}`}
+                      </div>
+                      <div>{step.label}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* MANUAL DELIVERY QUOTATION BANNERS (Section 8) */}
       {pendingQuoteShipments.length > 0 && (
@@ -469,10 +549,11 @@ export default function OrderDetailPage() {
 {/* BANK TRANSFER PAYMENT VERIFICATION STATUS & RESUBMISSION */}
       {(() => {
         const payment = (order as any).payment_evidence;
-        const pStatus = ((order as any).payment_status || 'PENDING_PAYMENT').toUpperCase();
-        const isPaid = pStatus === 'PAID' || pStatus === 'VERIFIED';
-        const isPendingVerification = pStatus === 'PENDING_VERIFICATION';
-        const isRejected = pStatus === 'REJECTED';
+        const statusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
+        const isPaid = statusInfo.isPaid;
+        const isDelivered = statusInfo.isDelivered;
+        const isPendingVerification = !isPaid && statusInfo.isPaymentUnderReview;
+        const isRejected = !isPaid && statusInfo.isPaymentRejected;
 
         if (isPendingVerification) {
           return (
@@ -597,17 +678,19 @@ export default function OrderDetailPage() {
                     borderRadius: '999px',
                   }}
                 >
-                  ✓ PAYMENT CONFIRMED &amp; VERIFIED
+                  {isDelivered ? '✓ DELIVERED' : '✓ PAYMENT APPROVED'}
                 </span>
                 <span style={{ fontSize: '12px', color: '#047857', fontWeight: 600 }}>
-                  Order Fulfillment: <strong>{SHIPMENT_STATUS_LABELS[order.status as ShipmentFulfillmentStatus] || order.status}</strong>
+                  Status: <strong>{statusInfo.label}</strong>
                 </span>
               </div>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#065f46' }}>
-                Bank Transfer Payment Verified
+                {isDelivered ? 'Order Delivered' : 'Payment Approved'}
               </h3>
               <p style={{ margin: 0, fontSize: '13px', color: '#047857', lineHeight: 1.5 }}>
-                Your bank transfer payment of <strong>{formatCurrency(order.total)}</strong> has been verified and confirmed by DOVI. Your order is safely recorded, and product preparation and direct destination delivery are actively in progress.
+                {isDelivered
+                  ? `Your order of ${formatCurrency(order.total)} has been marked as delivered. Thank you for shopping with DOVI!`
+                  : `Your payment of ${formatCurrency(order.total)} has been approved by DOVI. Your order is confirmed for direct delivery to your destination.`}
               </p>
             </div>
           );
@@ -801,7 +884,7 @@ export default function OrderDetailPage() {
               </div>
 
               {shipments.map((shipment, idx) => {
-                const currentRank = SHIPMENT_STATUS_ORDER.indexOf(shipment.status);
+                const orderStatusInfo = getSimplifiedCustomerOrderStatus(order.status, order.payment_status);
                 return (
                   <div key={shipment.id || idx} style={groupCardStyles}>
                     <div style={groupHeaderStyles}>
@@ -842,11 +925,12 @@ export default function OrderDetailPage() {
                             fontWeight: 'var(--font-bold)',
                             padding: '4px 10px',
                             borderRadius: 'var(--radius-md)',
-                            backgroundColor: statusColor(shipment.status).bg,
-                            color: statusColor(shipment.status).text,
+                            backgroundColor: orderStatusInfo.bg,
+                            color: orderStatusInfo.text,
+                            border: `1px solid ${orderStatusInfo.border}`,
                           }}
                         >
-                          {SHIPMENT_STATUS_LABELS[shipment.status] || shipment.status}
+                          {orderStatusInfo.label}
                         </span>
                         <div style={{ fontSize: '12px', fontWeight: 700, marginTop: '4px' }}>
                           Delivery Fee:{' '}
@@ -855,109 +939,6 @@ export default function OrderDetailPage() {
                             : formatCurrency(shipment.delivery_fee)}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Visual Delivery Fulfillment Progress Timeline */}
-                    <div
-                      style={{
-                        padding: '14px 16px',
-                        borderBottom: '1px solid var(--color-border)',
-                        backgroundColor: '#fcfcfd',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: '10px',
-                          flexWrap: 'wrap',
-                          gap: '6px',
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            color: '#475569',
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          Delivery Fulfillment Progress
-                        </div>
-                        {STATUS_DESCRIPTIONS[shipment.status] && (
-                          <div style={{ fontSize: '12px', color: '#2563eb', fontWeight: 600 }}>
-                            {STATUS_DESCRIPTIONS[shipment.status]}
-                          </div>
-                        )}
-                      </div>
-
-                      {shipment.status === 'CANCELLED' || order.status === 'CANCELLED' ? (
-                        <div
-                          style={{
-                            padding: '14px 16px',
-                            backgroundColor: '#fef2f2',
-                            border: '1px solid #fecaca',
-                            borderRadius: '8px',
-                            color: '#991b1b',
-                          }}
-                        >
-                          <strong style={{ display: 'block', fontSize: '13px', marginBottom: '2px' }}>
-                            ✕ Order Cancelled
-                          </strong>
-                          <span style={{ fontSize: '12px', color: '#b91c1c' }}>
-                            This order has been cancelled and is no longer active for fulfillment.
-                          </span>
-                        </div>
-                      ) : (
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
-                            gap: '8px',
-                          }}
-                        >
-                          {TIMELINE_KEY_STEPS.map((stepStatus, stepIdx) => {
-                            const stepRank = SHIPMENT_STATUS_ORDER.indexOf(stepStatus);
-                            const isCompleted = currentRank >= stepRank;
-                            const isCurrent = shipment.status === stepStatus;
-                            return (
-                              <div
-                                key={stepStatus}
-                                style={{
-                                  padding: '8px 10px',
-                                  borderRadius: '6px',
-                                  border: `1px solid ${
-                                    isCurrent
-                                      ? 'var(--color-primary)'
-                                      : isCompleted
-                                      ? '#bbf7d0'
-                                      : '#e2e8f0'
-                                  }`,
-                                  backgroundColor: isCurrent
-                                    ? '#fff7ed'
-                                    : isCompleted
-                                    ? '#f0fdf4'
-                                    : '#ffffff',
-                                  fontSize: '11px',
-                                  fontWeight: isCurrent || isCompleted ? 700 : 500,
-                                  color: isCurrent
-                                    ? '#9a3412'
-                                    : isCompleted
-                                    ? '#166534'
-                                    : '#94a3b8',
-                                  textAlign: 'center',
-                                }}
-                              >
-                                <div style={{ fontSize: '10px', marginBottom: '2px' }}>
-                                  {isCompleted ? '✓ Step ' + (stepIdx + 1) : 'Step ' + (stepIdx + 1)}
-                                </div>
-                                <div>{SHIPMENT_STATUS_LABELS[stepStatus]}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
 
                     {/* Shipment Items */}
@@ -1213,16 +1194,10 @@ export default function OrderDetailPage() {
             </div>
 
             <div style={summaryRowStyles}>
-              <span>Fulfillment Status</span>
+              <span>Order Status</span>
               <span style={summaryValStyles}>
-                {SHIPMENT_STATUS_LABELS[order.status as ShipmentFulfillmentStatus] ||
-                  order.status}
+                {getSimplifiedCustomerOrderStatus(order.status, order.payment_status).label}
               </span>
-            </div>
-
-            <div style={summaryRowStyles}>
-              <span>Payment Status</span>
-              <span style={summaryValStyles}>{getCustomerPaymentStatusInfo(order.payment_status).label}</span>
             </div>
 
             <div style={summaryRowStyles}>
@@ -1592,37 +1567,6 @@ export default function OrderDetailPage() {
 }
 
 // Helpers
-function statusColor(status: string) {
-  switch (status) {
-    case 'PAID':
-    case 'DELIVERED':
-    case 'COMPLETED':
-    case 'RECEIVED':
-    case 'DELIVERY_FEE_CONFIRMED':
-      return { bg: 'rgba(46, 213, 115, 0.12)', text: 'var(--color-success)' };
-    case 'CANCELLED':
-    case 'REFUND_REQUESTED':
-    case 'REFUNDED':
-      return { bg: 'rgba(231, 76, 60, 0.12)', text: 'var(--color-danger)' };
-    case 'PENDING_PAYMENT':
-    case 'PROCESSING':
-    case 'REFUND_REVIEW':
-    case 'AWAITING_DELIVERY_CONFIRMATION':
-    case 'SOURCING_PRODUCTS':
-    case 'AWAITING_PRODUCTS_AT_HUB':
-      return { bg: 'rgba(255, 165, 2, 0.12)', text: 'var(--color-warning)' };
-    case 'SHIPPED':
-    case 'IN_TRANSIT':
-    case 'DISPATCHED':
-    case 'OUT_FOR_DELIVERY':
-    case 'PACKAGED':
-    case 'READY_FOR_DISPATCH':
-      return { bg: 'rgba(255, 122, 0, 0.12)', text: 'var(--color-primary)' };
-    default:
-      return { bg: 'var(--color-bg-subtle)', text: 'var(--color-text-muted)' };
-  }
-}
-
 function deliveryStatusColor(status: DeliveryStatus | string) {
   switch (status) {
     case 'READY_FOR_PICKUP':

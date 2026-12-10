@@ -8,21 +8,21 @@ import type {
   OrderSummary,
   APIError,
   OrderShipment,
-  ShipmentFulfillmentStatus,
 } from '@/types';
 import {
   syncDeliveryStoreFromServer,
   getOrderShipments,
   saveOrderShipments,
-  updateShipmentStatus,
-  ACTIVE_FULFILLMENT_STATUSES,
   confirmManualDeliveryQuote,
-  SHIPMENT_STATUS_LABELS,
-  SHIPMENT_STATUS_ORDER,
   PARCEL_CLASSIFICATION_LABELS,
   calculateConsolidatedDelivery,
   buildOrderShipmentsFromCalculation,
 } from '@/services/deliveryPricingService';
+import {
+  getSimplifiedOrderStatus,
+  resolveAuthoritativeOrderPricing,
+  alignShipmentsWithAuthoritativeOrder,
+} from '@/utils/orderPricingAndStatus';
 import { Skeleton } from '@/components/common/Skeleton';
 import { ApiErrorMessage } from '@/components/common/ApiErrorMessage';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -57,7 +57,6 @@ export default function OrdersPage() {
     Record<
       string,
       {
-        status: ShipmentFulfillmentStatus;
         transport_arrangement: string;
         delivery_notes: string;
         tracking_reference: string;
@@ -75,7 +74,6 @@ export default function OrdersPage() {
     const nextDrafts: Record<string, any> = {};
     for (const s of shipments) {
       nextDrafts[s.id] = {
-        status: s.status,
         transport_arrangement: s.transport_arrangement || '',
         delivery_notes: s.delivery_notes || '',
         tracking_reference: s.tracking_reference || '',
@@ -84,6 +82,86 @@ export default function OrdersPage() {
       };
     }
     setShipmentDrafts(nextDrafts);
+  };
+
+  const buildRouteShipmentsPreview = (orderObj: any): OrderShipment[] => {
+    const orderId = orderObj.id || orderObj.reference_code || orderObj.reference;
+    const orderRef = orderObj.reference || orderObj.reference_code || orderId;
+    const destState =
+      orderObj.shipping_state ||
+      orderObj.delivery_address?.state ||
+      orderObj.destination_state ||
+      orderObj.delivery_groups?.[0]?.delivery_state ||
+      '';
+    const destCity =
+      orderObj.shipping_city ||
+      orderObj.delivery_address?.city ||
+      orderObj.destination_city ||
+      orderObj.delivery_groups?.[0]?.delivery_city ||
+      '';
+    const destAddr =
+      orderObj.shipping_address_line_1 ||
+      orderObj.delivery_address?.address_line_1 ||
+      orderObj.destination_address ||
+      orderObj.delivery_groups?.[0]?.delivery_address ||
+      (destCity && destState ? `${destCity}, ${destState}` : '');
+
+    const rawItems = Array.isArray(orderObj.items) ? orderObj.items : [];
+    if (rawItems.length === 0) return [];
+
+    const calcResult = calculateConsolidatedDelivery(
+      rawItems.map((it: any) => ({
+        product: {
+          id: it.product_id || it.product?.id || it.id || 'prod-item',
+          name: it.product_name || it.product?.name || 'Order Item',
+          price: it.unit_price || it.price || '0',
+          primary_image_url: it.product?.primary_image_url || it.image_url || '/logo.jpg?v=2',
+          category_name: it.product?.category_name || '',
+          delivery_classification: it.delivery_classification || it.product?.delivery_classification,
+        },
+        quantity: Number(it.quantity) || 1,
+        unit_price: Number(it.unit_price || it.price || 0),
+        variant_name: it.variant_sku || it.variant_name || (typeof it.variant === 'string' ? it.variant : ''),
+      })),
+      destState,
+      destCity,
+      ''
+    );
+
+    const now = new Date().toISOString();
+    return calcResult.shipments.map((group, idx) => ({
+      id: `ship_${orderId}_${idx + 1}`,
+      shipment_reference: `${orderRef}-SHP-${idx + 1}`,
+      order_id: String(orderId),
+      order_reference: orderRef,
+      dispatch_origin: group.dispatch_origin || 'Onitsha',
+      destination_state: group.destination_state,
+      destination_city: group.destination_city,
+      destination_address: destAddr || null,
+      recipient_name: orderObj.shipping_recipient_name || orderObj.delivery_address?.recipient_name || orderObj.buyer_name || orderObj.buyer_email || 'Customer',
+      recipient_phone: orderObj.shipping_recipient_phone || orderObj.delivery_address?.phone_number || orderObj.delivery_address?.phone || '',
+      shipment_classification: group.shipment_classification,
+      items: group.items.map((item) => ({ ...item })),
+      combined_weight_kg: group.combined_weight_kg,
+      combined_dimensions_cm: group.combined_dimensions_cm,
+      delivery_fee: group.delivery_fee,
+      special_handling_fee: group.special_handling_fee,
+      requires_manual_quote: group.requires_manual_quote,
+      manual_quote_status: group.requires_manual_quote ? 'PENDING_ADMIN_QUOTE' : 'NOT_REQUIRED',
+      manual_quote_reason: group.manual_quote_reason || null,
+      status: group.requires_manual_quote ? 'AWAITING_DELIVERY_CONFIRMATION' : 'ORDER_PLACED',
+      transport_arrangement: group.transport_arrangement,
+      separation_reason: group.separation_reason || null,
+      delivery_notes: group.delivery_notes || null,
+      tracking_reference: `${orderRef}-TRK-${idx + 1}`,
+      hub_received_confirmed: false,
+      hub_inspected_confirmed: false,
+      hub_packaged_confirmed: false,
+      created_at: orderObj.created_at || now,
+      updated_at: now,
+      dispatched_at: null,
+      delivered_at: null,
+    }));
   };
 
   const fetchOrders = async (showSkeleton = true) => {
@@ -96,30 +174,39 @@ export default function OrdersPage() {
       const res = await adminApi.listOrders(
         {
           page,
-          status: statusFilter || undefined,
           q: searchTerm || undefined,
         },
         true
       );
 
       const backendResults: any[] = res.results ? [...res.results] : [];
-      const combined = backendResults.map((ord: any) => {
+      let combined = backendResults.map((ord: any) => {
         const ref = ord.reference_code || ord.reference || ord.id;
-        const shipments = getOrderShipments(ord.id, ref);
-        if (shipments.length > 0) {
-          const anyPendingQuote = shipments.some(
-            (s) => s.requires_manual_quote && s.manual_quote_status === 'PENDING_ADMIN_QUOTE'
-          );
-          const confirmedFee = shipments.reduce((sum, s) => sum + (s.delivery_fee ?? 0), 0);
-          return {
-            ...ord,
-            shipment_count: shipments.length,
-            requires_manual_quote: anyPendingQuote,
-            delivery_fee: anyPendingQuote ? ord.delivery_fee : String(confirmedFee),
-          };
-        }
-        return ord;
+        const storedShipments = getOrderShipments(ord.id, ref);
+        const effectiveShipments =
+          storedShipments.length > 0 ? storedShipments : buildRouteShipmentsPreview(ord);
+        const paymentEvidence = ord.payment_evidence || null;
+        const pricing = resolveAuthoritativeOrderPricing(ord, effectiveShipments, paymentEvidence);
+        const statusInfo = getSimplifiedOrderStatus(ord.status, paymentEvidence?.status || ord.payment_status);
+
+        return {
+          ...ord,
+          subtotal: String(pricing.subtotal),
+          delivery_fee: pricing.deliveryFee !== null ? String(pricing.deliveryFee) : '0',
+          total: String(pricing.total),
+          total_amount: String(pricing.total),
+          shipment_count: effectiveShipments.length || 1,
+          requires_manual_quote: pricing.requiresManualQuote,
+          simplified_status: statusInfo.stage,
+        };
       });
+
+      if (statusFilter) {
+        combined = combined.filter((o) => {
+          const info = getSimplifiedOrderStatus(o.status, o.payment_status);
+          return info.stage === statusFilter;
+        });
+      }
 
       setOrders(combined);
       setTotalPages(Math.ceil((res.count || combined.length) / 20) || 1);
@@ -144,27 +231,30 @@ export default function OrdersPage() {
   const ensureOrderShipmentsInitialized = (orderObj: any): OrderShipment[] => {
     const orderId = orderObj.id || orderObj.reference_code || orderObj.reference;
     const orderRef = orderObj.reference || orderObj.reference_code || orderId;
-    let existing = getOrderShipments(orderId, orderRef);
+    const existing = getOrderShipments(orderId, orderRef);
     if (existing.length > 0) {
       return existing;
     }
 
-    // Automatically build consolidated Fulfillment shipment(s) for orders without stored shipments
+    // Build consolidated shipment(s) using the order's actual destination (never fabricate Lagos)
     const destState =
       orderObj.shipping_state ||
       orderObj.delivery_address?.state ||
+      orderObj.destination_state ||
       orderObj.delivery_groups?.[0]?.delivery_state ||
-      'Lagos';
+      '';
     const destCity =
       orderObj.shipping_city ||
       orderObj.delivery_address?.city ||
+      orderObj.destination_city ||
       orderObj.delivery_groups?.[0]?.delivery_city ||
-      'Lagos';
+      '';
     const destAddr =
       orderObj.shipping_address_line_1 ||
       orderObj.delivery_address?.address_line_1 ||
+      orderObj.destination_address ||
       orderObj.delivery_groups?.[0]?.delivery_address ||
-      `${destCity}, ${destState}`;
+      (destCity && destState ? `${destCity}, ${destState}` : '');
 
     const rawItems = Array.isArray(orderObj.items) ? orderObj.items : [];
     if (rawItems.length === 0) return [];
@@ -193,11 +283,45 @@ export default function OrdersPage() {
       orderRef,
       calcResult,
       destAddr,
-      orderObj.delivery_address?.recipient_name || orderObj.buyer_email || 'Customer',
-      orderObj.delivery_address?.phone_number || ''
+      orderObj.shipping_recipient_name || orderObj.delivery_address?.recipient_name || orderObj.buyer_name || orderObj.buyer_email || 'Customer',
+      orderObj.shipping_recipient_phone || orderObj.delivery_address?.phone_number || orderObj.delivery_address?.phone || ''
     );
     saveOrderShipments(orderId, orderRef, built);
     return built;
+  };
+
+  const reconcileOrderAndShipments = (
+    orderObj: any,
+    rawShipments: OrderShipment[],
+    paymentEvidence?: any
+  ): { reconciledOrder: Order; alignedShipments: OrderShipment[] } => {
+    const statusInfo = getSimplifiedOrderStatus(orderObj.status, paymentEvidence?.status || orderObj.payment_status);
+    const pricing = resolveAuthoritativeOrderPricing(orderObj, rawShipments, paymentEvidence);
+    const alignedShipments = alignShipmentsWithAuthoritativeOrder(
+      rawShipments,
+      pricing.deliveryFee,
+      statusInfo
+    );
+
+    const orderId = orderObj.id || orderObj.reference_code || orderObj.reference;
+    const orderRef = orderObj.reference || orderObj.reference_code || orderId;
+    if (alignedShipments.length > 0 && orderId) {
+      saveOrderShipments(String(orderId), String(orderRef), alignedShipments);
+    }
+
+    const reconciledOrder: Order = {
+      ...orderObj,
+      subtotal: String(pricing.subtotal),
+      delivery_fee: pricing.deliveryFee !== null ? String(pricing.deliveryFee) : '0',
+      total: String(pricing.total),
+      total_amount: String(pricing.total),
+      requires_manual_quote: pricing.requiresManualQuote,
+      shipments: alignedShipments,
+      shipment_count: alignedShipments.length || 1,
+      _pricingMeta: pricing,
+    };
+
+    return { reconciledOrder, alignedShipments };
   };
 
   const handleInspectOrder = async (summary: any) => {
@@ -271,19 +395,20 @@ export default function OrdersPage() {
               ...summary,
             };
 
-      const shipments = ensureOrderShipmentsInitialized(resolvedOrder);
-      setOrderShipments(shipments);
-      hydrateDraftsForShipments(shipments);
+      const rawShipments = ensureOrderShipmentsInitialized(resolvedOrder);
+      const { reconciledOrder, alignedShipments } = reconcileOrderAndShipments(
+        resolvedOrder,
+        rawShipments,
+        paymentEvidence
+      );
+      setOrderShipments(alignedShipments);
+      hydrateDraftsForShipments(alignedShipments);
       setFulfillmentNotes(
-        (resolvedOrder as any)?.fulfillment_notes ||
-        (resolvedOrder as any)?.admin_notes ||
+        (reconciledOrder as any)?.fulfillment_notes ||
+        (reconciledOrder as any)?.admin_notes ||
         ''
       );
-      setSelectedOrder({
-        ...resolvedOrder,
-        shipments,
-        shipment_count: shipments.length,
-      });
+      setSelectedOrder(reconciledOrder);
     } catch {
       toast.error('Failed to load order details.');
     } finally {
@@ -294,19 +419,42 @@ export default function OrdersPage() {
   const handleApproveOrderPayment = async () => {
     if (!selectedOrder) return;
     const ref = (selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id;
+    const orderId = selectedOrder.id || ref;
     if (
       !window.confirm(
-        `Approve bank transfer payment for Order #${ref}? This will mark payment as PAID and advance order fulfillment to PROCESSING.`
+        `Approve bank transfer payment for Order #${ref}? This will update the payment status to Approved/Paid so the customer sees Payment Approved immediately.`
       )
     ) {
       return;
     }
     setIsActionPending(true);
     try {
-      await adminApi.verifyPayment(ref, { notes: paymentNotes || 'Verified by Admin in Order Hub' });
-      toast.success(`Payment for Order #${ref} approved! Status updated to Paid and Processing.`);
-      const updatedOrder = await adminApi.getOrder(ref);
-      setSelectedOrder(updatedOrder);
+      const verifyResult = await adminApi.verifyPayment(ref, {
+        notes: paymentNotes || 'Verified by Admin in Order Hub',
+        orderId,
+      });
+      toast.success(`Payment for Order #${ref} approved!`);
+
+      const refreshed = await adminApi.getOrder(orderId).catch(() => selectedOrder);
+      const nextStatus =
+        getSimplifiedOrderStatus(selectedOrder.status, 'PAID').isDelivered
+          ? 'DELIVERED'
+          : 'PAID';
+      const mergedNext = {
+        ...selectedOrder,
+        ...refreshed,
+        status: nextStatus,
+        payment_status: 'PAID',
+        payment_evidence: verifyResult?.payment || (refreshed as any)?.payment_evidence || (selectedOrder as any).payment_evidence,
+      };
+      const { reconciledOrder, alignedShipments } = reconcileOrderAndShipments(
+        mergedNext,
+        orderShipments.length > 0 ? orderShipments : ensureOrderShipmentsInitialized(mergedNext),
+        mergedNext.payment_evidence
+      );
+      setOrderShipments(alignedShipments);
+      hydrateDraftsForShipments(alignedShipments);
+      setSelectedOrder(reconciledOrder);
       await fetchOrders(false);
     } catch (err: any) {
       toast.error(err.message || 'Failed to approve payment.');
@@ -318,6 +466,7 @@ export default function OrdersPage() {
   const handleRejectOrderPayment = async () => {
     if (!selectedOrder) return;
     const ref = (selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id;
+    const orderId = selectedOrder.id || ref;
     const reason = rejectionReason === 'Other' ? customRejectionReason.trim() : rejectionReason;
     if (!reason) {
       toast.error('Please specify a rejection reason.');
@@ -325,11 +474,25 @@ export default function OrdersPage() {
     }
     setIsActionPending(true);
     try {
-      await adminApi.rejectPayment(ref, { rejection_reason: reason });
+      const rejectResult = await adminApi.rejectPayment(ref, { rejection_reason: reason });
       toast.success(`Payment rejected for Order #${ref}. Customer has been notified.`);
       setShowRejectPaymentModal(false);
-      const updatedOrder = await adminApi.getOrder(ref);
-      setSelectedOrder(updatedOrder);
+
+      const refreshed = await adminApi.getOrder(orderId).catch(() => selectedOrder);
+      const mergedNext = {
+        ...selectedOrder,
+        ...refreshed,
+        payment_status: 'REJECTED',
+        payment_evidence: rejectResult?.payment || (refreshed as any)?.payment_evidence || (selectedOrder as any).payment_evidence,
+      };
+      const { reconciledOrder, alignedShipments } = reconcileOrderAndShipments(
+        mergedNext,
+        orderShipments.length > 0 ? orderShipments : ensureOrderShipmentsInitialized(mergedNext),
+        mergedNext.payment_evidence
+      );
+      setOrderShipments(alignedShipments);
+      hydrateDraftsForShipments(alignedShipments);
+      setSelectedOrder(reconciledOrder);
       await fetchOrders(false);
     } catch (err: any) {
       toast.error(err.message || 'Failed to reject payment.');
@@ -338,65 +501,72 @@ export default function OrdersPage() {
     }
   };
 
-  const handleStatusChange = async (newStatus: string) => {
+  const handleMarkAsDelivered = async () => {
     if (!selectedOrder) return;
-
-    // Separation of Payment Status and Order Status
-    // Rule: An order cannot transition to READY_FOR_DISPATCH, DISPATCHED, OUT_FOR_DELIVERY or DELIVERED unless payment status is PAID
-    const pStatus = ((selectedOrder as any).payment_status || '').toUpperCase();
-    const isPaid = pStatus === 'PAID' || pStatus === 'VERIFIED';
-    if (
-      ['READY_FOR_DISPATCH', 'DISPATCHED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(newStatus) &&
-      !isPaid
-    ) {
-      toast.error(
-        `Cannot advance order to ${SHIPMENT_STATUS_LABELS[newStatus as ShipmentFulfillmentStatus] || newStatus}: Customer payment is currently ${pStatus || 'PENDING_PAYMENT'}. Payment must be verified before proceeding.`
-      );
+    const statusInfo = getSimplifiedOrderStatus(
+      selectedOrder.status,
+      (selectedOrder as any).payment_status
+    );
+    if (statusInfo.isCancelled) {
+      toast.error('Cancelled orders cannot be marked as Delivered.');
+      return;
+    }
+    if (!statusInfo.isPaid) {
+      toast.error('Payment must be approved before marking this order as Delivered.');
+      return;
+    }
+    if (statusInfo.isDelivered) {
+      toast('This order is already marked as Delivered.');
       return;
     }
 
-    // Rule: Do not mark an order as DELIVERED until all required shipments have been delivered
-    if (newStatus === 'DELIVERED' && orderShipments.length > 0) {
-      const undelivered = orderShipments.filter((s) => s.status !== 'DELIVERED');
-      if (undelivered.length > 0) {
-        toast.error(
-          `Cannot mark order as Delivered: ${undelivered.length} shipment(s) have not yet been marked as Delivered.`
-        );
-        return;
-      }
+    const ref = (selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id;
+    if (
+      !window.confirm(
+        `Mark Order #${ref} as Delivered? The customer will immediately see Delivered on their order page.`
+      )
+    ) {
+      return;
     }
 
     setIsActionPending(true);
     try {
-      const orderId = selectedOrder.id || selectedOrder.reference;
-      const updated = await adminApi.updateOrderStatus(orderId, newStatus, fulfillmentNotes);
-      toast.success(`Order status updated to ${SHIPMENT_STATUS_LABELS[newStatus as ShipmentFulfillmentStatus] || newStatus}.`);
+      const orderId = selectedOrder.id || ref;
+      await adminApi.markOrderDelivered(orderId, fulfillmentNotes);
 
-      // Two-way synchronization for single-shipment orders
-      if (orderShipments.length === 1 && ACTIVE_FULFILLMENT_STATUSES.includes(newStatus as ShipmentFulfillmentStatus)) {
-        const actor = {
-          id: user?.id,
-          email: user?.email || 'admin@dovi.com',
-          name: user?.first_name ? `${user.first_name} ${user.last_name || ''}`.trim() : 'Admin',
-          role: user?.role || 'ADMIN',
-        };
-        const orderKey = selectedOrder.id || selectedOrder.reference;
-        updateShipmentStatus(orderKey, orderShipments[0].id, newStatus as ShipmentFulfillmentStatus, actor);
-        const updatedShipments = getOrderShipments(orderKey, selectedOrder.reference);
-        setOrderShipments(updatedShipments);
-        hydrateDraftsForShipments(updatedShipments);
+      const nowIso = new Date().toISOString();
+      const deliveredShipments: OrderShipment[] = orderShipments.map((s) => ({
+        ...s,
+        status: 'DELIVERED',
+        delivered_at: s.delivered_at || nowIso,
+        updated_at: nowIso,
+      }));
+      if (deliveredShipments.length > 0) {
+        saveOrderShipments(String(orderId), String(ref), deliveredShipments);
+        setOrderShipments(deliveredShipments);
+        hydrateDraftsForShipments(deliveredShipments);
       }
 
-      setSelectedOrder((prev) => (prev ? { ...prev, status: (updated.status || newStatus) as any, fulfillment_notes: fulfillmentNotes } : prev));
+      setSelectedOrder((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: 'DELIVERED' as any,
+              fulfillment_notes: fulfillmentNotes,
+              shipments: deliveredShipments,
+            }
+          : prev
+      );
       setOrders((prev) =>
         prev.map((o) =>
           o.id === selectedOrder.id || o.reference === selectedOrder.reference
-            ? { ...o, status: (updated.status || newStatus) as any }
+            ? { ...o, status: 'DELIVERED' as any }
             : o
         )
       );
+      toast.success(`Order #${ref} marked as Delivered!`);
     } catch (err: any) {
-      toast.error(err.message || 'Failed to update order status.');
+      toast.error(err.message || 'Failed to mark order as Delivered.');
     } finally {
       setIsActionPending(false);
     }
@@ -409,9 +579,9 @@ export default function OrdersPage() {
       const orderId = selectedOrder.id || selectedOrder.reference;
       await adminApi.updateOrderStatus(orderId, selectedOrder.status, fulfillmentNotes);
       setSelectedOrder((prev) => (prev ? { ...prev, fulfillment_notes: fulfillmentNotes } as any : prev));
-      toast.success('Fulfillment notes saved.');
+      toast.success('Order notes saved.');
     } catch {
-      toast.error('Failed to save fulfillment notes.');
+      toast.error('Failed to save order notes.');
     } finally {
       setIsActionPending(false);
     }
@@ -423,45 +593,27 @@ export default function OrdersPage() {
     if (!draft) return;
 
     try {
-      const orderKey = selectedOrder.id || selectedOrder.reference;
-      const actor = {
-        id: user?.id,
-        email: user?.email || 'admin@dovi.com',
-        name: user?.first_name ? `${user.first_name} ${user.last_name || ''}`.trim() : 'Admin',
-        role: user?.role || 'ADMIN',
-      };
-      const result = updateShipmentStatus(
-        orderKey,
-        shipment.id,
-        draft.status,
-        actor,
-        {
-          transport_arrangement: draft.transport_arrangement,
-          delivery_notes: draft.delivery_notes,
-          tracking_reference: draft.tracking_reference || undefined,
-        }
+      const orderId = String(selectedOrder.id || selectedOrder.reference);
+      const orderRef = String((selectedOrder as any).reference_code || selectedOrder.reference || orderId);
+      const nowIso = new Date().toISOString();
+      const updatedShipments = orderShipments.map((s) =>
+        s.id === shipment.id
+          ? {
+              ...s,
+              transport_arrangement: draft.transport_arrangement || s.transport_arrangement,
+              delivery_notes: draft.delivery_notes,
+              tracking_reference: draft.tracking_reference || undefined,
+              updated_at: nowIso,
+            }
+          : s
       );
-      const updatedShipments = result.allShipments;
-      setOrderShipments([...updatedShipments]);
+      saveOrderShipments(orderId, orderRef, updatedShipments);
+      setOrderShipments(updatedShipments);
       hydrateDraftsForShipments(updatedShipments);
-      const overall = result.overallOrderStatus;
-
-      const orderId = selectedOrder.id || selectedOrder.reference;
-      adminApi.updateOrderStatus(orderId, overall, fulfillmentNotes).catch(() => {});
-
-      setSelectedOrder((prev) => (prev ? { ...prev, status: overall as any, shipments: updatedShipments } : prev));
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === selectedOrder.id || o.reference === selectedOrder.reference
-            ? { ...o, status: overall as any }
-            : o
-        )
-      );
-      toast.success(
-        `Shipment ${shipment.shipment_reference} updated to ${SHIPMENT_STATUS_LABELS[draft.status]}.`
-      );
+      setSelectedOrder((prev) => (prev ? { ...prev, shipments: updatedShipments } : prev));
+      toast.success(`Delivery details saved for ${shipment.shipment_reference}.`);
     } catch (err: any) {
-      toast.error(err.message || 'Failed to update shipment status.');
+      toast.error(err.message || 'Failed to save shipment delivery details.');
     }
   };
 
@@ -503,8 +655,10 @@ export default function OrdersPage() {
           ? {
               ...prev,
               delivery_fee: String(newTotalFee),
+              confirmed_delivery_fee: String(newTotalFee),
               total: String(subtotalNum + newTotalFee),
-              status: 'DELIVERY_FEE_CONFIRMED' as any,
+              total_amount: String(subtotalNum + newTotalFee),
+              requires_manual_quote: false,
               shipments: updatedShipments,
             }
           : prev
@@ -567,7 +721,7 @@ export default function OrdersPage() {
         </form>
 
         <div style={filterWrapperStyles}>
-          <label style={filterLabelStyles}>Fulfillment Status:</label>
+          <label style={filterLabelStyles}>Order Status:</label>
           <select
             value={statusFilter}
             onChange={(e) => {
@@ -576,12 +730,9 @@ export default function OrdersPage() {
             }}
             style={selectStyles}
           >
-            <option value="">All Fulfillment Statuses</option>
-            <option value="ORDER_PLACED">Order Placed</option>
-            <option value="PROCESSING">Processing</option>
-            <option value="READY_FOR_DISPATCH">Ready for Dispatch</option>
-            <option value="DISPATCHED">Dispatched</option>
-            <option value="OUT_FOR_DELIVERY">Out for Delivery</option>
+            <option value="">All Order Statuses</option>
+            <option value="PAYMENT_PENDING">Payment Pending</option>
+            <option value="PAYMENT_APPROVED">Payment Approved</option>
             <option value="DELIVERED">Delivered</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
@@ -609,7 +760,7 @@ export default function OrdersPage() {
                   <th style={tableHeaderCellStyles}>Delivery Fee</th>
                   <th style={tableHeaderCellStyles}>Total Payable</th>
                   <th style={tableHeaderCellStyles}>Payment Status</th>
-                  <th style={tableHeaderCellStyles}>Fulfillment Status</th>
+                  <th style={tableHeaderCellStyles}>Order Status</th>
                   <th style={{ ...tableHeaderCellStyles, textAlign: 'center' }}>Actions</th>
                 </tr>
               </thead>
@@ -619,6 +770,7 @@ export default function OrdersPage() {
                   const itemCount = o.item_count ?? o.items?.length ?? 0;
                   const shipmentCount = o.shipment_count ?? 1;
                   const total = o.total_amount ?? o.total ?? '0';
+                  const rowStatusInfo = getSimplifiedOrderStatus(o.status, o.payment_status);
                   return (
                     <tr key={o.id || ref} style={tableRowStyles}>
                       <td style={{ ...tableCellStyles, fontWeight: 700 }}>
@@ -680,9 +832,20 @@ export default function OrdersPage() {
                         </span>
                       </td>
                       <td style={tableCellStyles}>
-                        <span style={statusBadgeStyles(o.status)}>
-                          {SHIPMENT_STATUS_LABELS[o.status as ShipmentFulfillmentStatus] ||
-                            (o.status || '').replace(/_/g, ' ')}
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            backgroundColor: rowStatusInfo.bg,
+                            color: rowStatusInfo.text,
+                            border: `1px solid ${rowStatusInfo.border}`,
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {rowStatusInfo.label}
                         </span>
                       </td>
                       <td style={{ ...tableCellStyles, textAlign: 'center' }}>
@@ -756,9 +919,28 @@ export default function OrdersPage() {
                   <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
                     Order #{(selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id}
                   </h3>
-                  <span style={statusBadgeStyles(selectedOrder.status)}>
-                    {SHIPMENT_STATUS_LABELS[selectedOrder.status as ShipmentFulfillmentStatus] || selectedOrder.status}
-                  </span>
+                  {(() => {
+                    const headerStatus = getSimplifiedOrderStatus(
+                      selectedOrder.status,
+                      (selectedOrder as any).payment_status
+                    );
+                    return (
+                      <span
+                        style={{
+                          backgroundColor: headerStatus.bg,
+                          color: headerStatus.text,
+                          border: `1px solid ${headerStatus.border}`,
+                          padding: '2px 8px',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        {headerStatus.label}
+                      </span>
+                    );
+                  })()}
                   <span style={paymentBadgeStyles((selectedOrder as any).payment_status)}>
                     {((selectedOrder as any).payment_status || 'PENDING_PAYMENT').replace(/_/g, ' ')}
                   </span>
@@ -859,7 +1041,9 @@ export default function OrdersPage() {
                     <div>
                       <div style={{ color: '#64748b', marginBottom: '2px' }}>Delivery Fee</div>
                       <strong style={{ fontSize: '13px', color: '#1e293b' }}>
-                        {formatCurrency(selectedOrder.delivery_fee)}
+                        {selectedOrder.requires_manual_quote
+                          ? 'Pending Quote'
+                          : formatCurrency(selectedOrder.delivery_fee)}
                       </strong>
                     </div>
                     <div>
@@ -1084,7 +1268,7 @@ export default function OrdersPage() {
                             cursor: 'pointer',
                           }}
                         >
-                          {isActionPending ? 'Processing...' : '✓ Approve & Confirm Payment'}
+                          {isActionPending ? 'Processing...' : '✓ Approve Payment'}
                         </button>
                         <button
                           type="button"
@@ -1115,19 +1299,18 @@ export default function OrdersPage() {
             })()}
 
             {/* ============================================================ */}
-            {/* SECTION B: ORDER FULFILLMENT                                 */}
+            {/* SECTION B: ORDER FULFILLMENT (SIMPLIFIED 2-ACTION FLOW)       */}
             {/* ============================================================ */}
             {(() => {
-              const FULFILLMENT_STEPS: ShipmentFulfillmentStatus[] = [
-                'ORDER_PLACED',
-                'PROCESSING',
-                'READY_FOR_DISPATCH',
-                'DISPATCHED',
-                'OUT_FOR_DELIVERY',
-                'DELIVERED',
+              const statusInfo = getSimplifiedOrderStatus(
+                selectedOrder.status,
+                (selectedOrder as any).payment_status
+              );
+              const SIMPLE_MILESTONES = [
+                { key: 'PAYMENT_PENDING', label: 'Payment Pending' },
+                { key: 'PAYMENT_APPROVED', label: 'Payment Approved' },
+                { key: 'DELIVERED', label: 'Delivered' },
               ];
-              const isCancelled = selectedOrder.status === 'CANCELLED';
-              const currentStepIndex = FULFILLMENT_STEPS.indexOf(selectedOrder.status as ShipmentFulfillmentStatus);
 
               return (
                 <div
@@ -1157,16 +1340,27 @@ export default function OrdersPage() {
                         📦 Section B: Order Fulfillment
                       </h4>
                       <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                        Simplified fulfillment lifecycle: Order Placed &rarr; Processing &rarr; Ready for Dispatch &rarr; Dispatched &rarr; Out for Delivery &rarr; Delivered.
+                        Two-step fulfillment: Approve Payment in Section A, then Mark as Delivered once physical delivery is complete.
                       </p>
                     </div>
-                    <span style={statusBadgeStyles(selectedOrder.status)}>
-                      {SHIPMENT_STATUS_LABELS[selectedOrder.status as ShipmentFulfillmentStatus] || selectedOrder.status}
+                    <span
+                      style={{
+                        backgroundColor: statusInfo.bg,
+                        color: statusInfo.text,
+                        border: `1px solid ${statusInfo.border}`,
+                        padding: '3px 10px',
+                        borderRadius: '4px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {statusInfo.label}
                     </span>
                   </div>
 
-                  {/* 6-Step Visual Progress Bar or Cancelled Banner */}
-                  {isCancelled ? (
+                  {/* Simplified 3-State Status Indicator or Cancelled Banner */}
+                  {statusInfo.isCancelled ? (
                     <div
                       style={{
                         padding: '12px 16px',
@@ -1178,49 +1372,55 @@ export default function OrdersPage() {
                       }}
                     >
                       <strong style={{ display: 'block', fontSize: '13px', marginBottom: '2px' }}>
-                        ✕ Order Fulfillment Cancelled
+                        ✕ Order Cancelled
                       </strong>
                       <span style={{ fontSize: '12px', color: '#b91c1c' }}>
-                        This order has been cancelled and is no longer moving through the fulfillment lifecycle.
+                        This order has been cancelled and cannot be marked as delivered.
                       </span>
                     </div>
                   ) : (
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
-                        gap: '8px',
+                        gridTemplateColumns: 'repeat(3, 1fr)',
+                        gap: '10px',
                         marginBottom: '16px',
                       }}
                     >
-                      {FULFILLMENT_STEPS.map((step, idx) => {
-                        const isCompleted = currentStepIndex >= idx;
-                        const isCurrent = selectedOrder.status === step;
+                      {SIMPLE_MILESTONES.map((step, idx) => {
+                        const isCompleted = statusInfo.stepIndex >= idx;
+                        const isCurrent = statusInfo.stepIndex === idx;
                         return (
                           <div
-                            key={step}
+                            key={step.key}
                             style={{
-                              padding: '8px 10px',
+                              padding: '10px 12px',
                               borderRadius: '8px',
                               border: `1px solid ${isCurrent ? '#2563eb' : isCompleted ? '#86efac' : '#e2e8f0'}`,
                               backgroundColor: isCurrent ? '#eff6ff' : isCompleted ? '#f0fdf4' : '#f8fafc',
                               textAlign: 'center',
-                              fontSize: '11px',
+                              fontSize: '12px',
                               fontWeight: isCurrent ? 800 : isCompleted ? 700 : 500,
                               color: isCurrent ? '#1d4ed8' : isCompleted ? '#15803d' : '#64748b',
                             }}
                           >
-                            <div style={{ fontSize: '10px', color: isCurrent ? '#2563eb' : isCompleted ? '#16a34a' : '#94a3b8', marginBottom: '2px' }}>
-                              {isCompleted ? '✓ Step ' + (idx + 1) : 'Step ' + (idx + 1)}
+                            <div
+                              style={{
+                                fontSize: '10px',
+                                color: isCurrent ? '#2563eb' : isCompleted ? '#16a34a' : '#94a3b8',
+                                marginBottom: '2px',
+                              }}
+                            >
+                              {isCompleted ? `✓ Step ${idx + 1}` : `Step ${idx + 1}`}
                             </div>
-                            <div>{SHIPMENT_STATUS_LABELS[step]}</div>
+                            <div>{step.label}</div>
                           </div>
                         );
                       })}
                     </div>
                   )}
 
-                  {/* Fulfillment Controls & Internal Notes */}
+                  {/* Essential Admin Action & Internal Notes */}
                   <div
                     style={{
                       display: 'grid',
@@ -1230,56 +1430,75 @@ export default function OrdersPage() {
                     }}
                   >
                     <div>
-                      <label style={modalLabelStyles}>
-                        Advance Fulfillment Status
-                      </label>
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <select
-                          disabled={isActionPending}
-                          value={selectedOrder.status}
-                          onChange={(e) => handleStatusChange(e.target.value)}
-                          style={{ ...selectStyles, flex: 1 }}
+                      <label style={modalLabelStyles}>Order Action</label>
+                      {statusInfo.isCancelled ? (
+                        <div style={{ fontSize: '12px', color: '#991b1b', fontWeight: 600, padding: '8px 0' }}>
+                          No fulfillment action available for cancelled orders.
+                        </div>
+                      ) : statusInfo.isDelivered ? (
+                        <div
+                          style={{
+                            padding: '9px 14px',
+                            backgroundColor: '#ecfdf5',
+                            border: '1px solid #a7f3d0',
+                            borderRadius: '6px',
+                            color: '#065f46',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                          }}
                         >
-                          <option value="ORDER_PLACED">1. Order Placed</option>
-                          <option value="PROCESSING">2. Processing</option>
-                          <option value="READY_FOR_DISPATCH">3. Ready for Dispatch</option>
-                          <option value="DISPATCHED">4. Dispatched</option>
-                          <option value="OUT_FOR_DELIVERY">5. Out for Delivery</option>
-                          <option value="DELIVERED">6. Delivered</option>
-                          <option value="CANCELLED">✕ Cancelled</option>
-                        </select>
-                        {selectedOrder.status !== 'DELIVERED' && selectedOrder.status !== 'CANCELLED' && (
+                          ✓ Order Completed — Marked as Delivered
+                        </div>
+                      ) : !statusInfo.isPaid ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             disabled={isActionPending}
-                            onClick={() => handleStatusChange('DELIVERED')}
+                            onClick={handleApproveOrderPayment}
                             style={{
-                              padding: '8px 14px',
+                              padding: '9px 18px',
                               backgroundColor: '#16a34a',
                               color: '#ffffff',
                               border: 'none',
                               borderRadius: '6px',
-                              fontSize: '12px',
+                              fontSize: '13px',
                               fontWeight: 700,
                               cursor: 'pointer',
-                              whiteSpace: 'nowrap',
                             }}
-                            title="Quickly advance status to Delivered"
                           >
-                            ✓ Mark Delivered
+                            {isActionPending ? 'Processing...' : '✓ Approve Payment'}
                           </button>
-                        )}
-                      </div>
+                          <span style={{ fontSize: '11px', color: '#64748b' }}>
+                            Approve payment first before marking delivered.
+                          </span>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isActionPending}
+                          onClick={handleMarkAsDelivered}
+                          style={{
+                            padding: '9px 20px',
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '6px',
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {isActionPending ? 'Updating...' : '✓ Mark as Delivered'}
+                        </button>
+                      )}
                     </div>
 
                     <div>
-                      <label style={modalLabelStyles}>
-                        Fulfillment Notes (Internal)
-                      </label>
+                      <label style={modalLabelStyles}>Internal Order Notes</label>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <input
                           type="text"
-                          placeholder="e.g. Sourced from supplier X, direct driver Y assigned"
+                          placeholder="e.g. Direct driver assigned, delivered to recipient"
                           value={fulfillmentNotes}
                           onChange={(e) => setFulfillmentNotes(e.target.value)}
                           style={{ ...searchInputStyles, flex: 1 }}
@@ -1387,22 +1606,25 @@ export default function OrdersPage() {
                       'Delivery Address'}
                   </strong>
                   <div style={{ color: '#64748b' }}>
-                    {(selectedOrder as any).shipping_city ||
-                      (selectedOrder as any).delivery_address?.city ||
-                      orderShipments[0]?.destination_city ||
-                      'Lagos'}
-                    ,{' '}
-                    {(selectedOrder as any).shipping_state ||
-                      (selectedOrder as any).delivery_address?.state ||
-                      orderShipments[0]?.destination_state ||
-                      'Lagos'}
-                    , Nigeria
+                    {[
+                      (selectedOrder as any).shipping_city ||
+                        (selectedOrder as any).delivery_address?.city ||
+                        orderShipments[0]?.destination_city,
+                      (selectedOrder as any).shipping_state ||
+                        (selectedOrder as any).delivery_address?.state ||
+                        orderShipments[0]?.destination_state,
+                      'Nigeria',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
                   </div>
                 </div>
                 <div>
                   <div style={{ color: '#64748b', marginBottom: '2px' }}>Delivery Fee & Method</div>
                   <strong style={{ color: '#0f172a' }}>
-                    {formatCurrency(selectedOrder.delivery_fee)}
+                    {selectedOrder.requires_manual_quote
+                      ? 'Pending Quote'
+                      : formatCurrency(selectedOrder.delivery_fee)}
                   </strong>
                   <div style={{ color: '#64748b' }}>
                     {selectedOrder.delivery_method || 'Direct Destination Delivery'}
@@ -1414,13 +1636,16 @@ export default function OrdersPage() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {orderShipments.map((shipment, idx) => {
                   const draft = shipmentDrafts[shipment.id] || {
-                    status: shipment.status,
                     transport_arrangement: shipment.transport_arrangement,
                     delivery_notes: shipment.delivery_notes,
                     tracking_reference: shipment.tracking_reference || '',
                     quote_fee: shipment.delivery_fee !== null ? String(shipment.delivery_fee) : '',
                     quote_notes: shipment.delivery_notes || '',
                   };
+                  const orderStatusInfo = getSimplifiedOrderStatus(
+                    selectedOrder.status,
+                    (selectedOrder as any).payment_status
+                  );
 
                   return (
                     <div
@@ -1462,8 +1687,19 @@ export default function OrdersPage() {
                             >
                               {PARCEL_CLASSIFICATION_LABELS[shipment.shipment_classification]}
                             </span>
-                            <span style={statusBadgeStyles(shipment.status)}>
-                              {SHIPMENT_STATUS_LABELS[shipment.status]}
+                            <span
+                              style={{
+                                backgroundColor: orderStatusInfo.bg,
+                                color: orderStatusInfo.text,
+                                border: `1px solid ${orderStatusInfo.border}`,
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                textTransform: 'uppercase',
+                              }}
+                            >
+                              {orderStatusInfo.label}
                             </span>
                           </div>
                           <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
@@ -1642,7 +1878,7 @@ export default function OrdersPage() {
                         </div>
                       </div>
 
-                      {/* Shipment Status & Transport Controls */}
+                      {/* Shipment Transport & Tracking Controls (no multi-stage status selector) */}
                       <div
                         style={{
                           display: 'grid',
@@ -1653,29 +1889,6 @@ export default function OrdersPage() {
                           borderTop: '1px dashed #e2e8f0',
                         }}
                       >
-                        <div>
-                          <label style={modalLabelStyles}>Shipment Status</label>
-                          <select
-                            value={draft.status}
-                            onChange={(e) =>
-                              setShipmentDrafts((prev) => ({
-                                ...prev,
-                                [shipment.id]: {
-                                  ...draft,
-                                  status: e.target.value as ShipmentFulfillmentStatus,
-                                },
-                              }))
-                            }
-                            style={{ ...selectStyles, width: '100%' }}
-                          >
-                            {SHIPMENT_STATUS_ORDER.map((st) => (
-                              <option key={st} value={st}>
-                                {SHIPMENT_STATUS_LABELS[st]}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
                         <div>
                           <label style={modalLabelStyles}>Delivery Provider / Transport</label>
                           <input
@@ -1738,7 +1951,7 @@ export default function OrdersPage() {
                             cursor: 'pointer',
                           }}
                         >
-                          Save Shipment Update
+                          Save Delivery Details
                         </button>
                       </div>
                     </div>
@@ -1994,57 +2207,6 @@ const paymentBadgeStyles = (status?: string): React.CSSProperties => {
     backgroundColor: '#fffbeb',
     color: '#92400e',
     border: '1px solid #fde68a',
-  };
-};
-
-// Badge status helper
-const statusBadgeStyles = (status: string): React.CSSProperties => {
-  let backgroundColor = '#e5e7eb';
-  let color = '#4b5563';
-
-  if (
-    status === 'PAID' ||
-    status === 'COMPLETED' ||
-    status === 'DELIVERED' ||
-    status === 'RECEIVED' ||
-    status === 'DELIVERY_FEE_CONFIRMED'
-  ) {
-    backgroundColor = '#d1fae5';
-    color = '#065f46';
-  } else if (
-    status === 'DISPATCHED' ||
-    status === 'OUT_FOR_DELIVERY' ||
-    status === 'READY_FOR_DISPATCH' ||
-    status === 'PACKAGED'
-  ) {
-    backgroundColor = '#dbeafe';
-    color = '#1e40af';
-  } else if (
-    status === 'PENDING_PAYMENT' ||
-    status === 'PROCESSING' ||
-    status === 'ORDER_PLACED' ||
-    status === 'SOURCING_PRODUCTS' ||
-    status === 'AWAITING_PRODUCTS_AT_HUB' ||
-    status === 'PRODUCTS_RECEIVED' ||
-    status === 'QUALITY_CHECK' ||
-    status === 'READY_FOR_PACKAGING' ||
-    status === 'AWAITING_DELIVERY_CONFIRMATION'
-  ) {
-    backgroundColor = '#fef3c7';
-    color = '#92400e';
-  } else if (status === 'CANCELLED' || status === 'REFUNDED') {
-    backgroundColor = '#fee2e2';
-    color = '#991b1b';
-  }
-
-  return {
-    backgroundColor,
-    color,
-    padding: '2px 8px',
-    borderRadius: '4px',
-    fontSize: '10px',
-    fontWeight: 700,
-    textTransform: 'uppercase',
   };
 };
 
