@@ -2,13 +2,17 @@ import { useState } from 'react';
 
 interface ShareButtonsProps {
   productName: string;
+  productId?: string;
 }
 
-export default function ShareButtons({ productName }: ShareButtonsProps) {
+export default function ShareButtons({ productName, productId }: ShareButtonsProps) {
   const [copied, setCopied] = useState(false);
 
-  const shareUrl = window.location.href;
-  const shareText = `Check out this amazing product on DOVI: ${productName}`;
+  const shareUrl =
+    productId && typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/products/${encodeURIComponent(productId)}`
+      : window.location.href;
+  const shareText = `Check out ${productName} on DOVI`;
 
   // Native share sheets for mobile devices
   const handleNativeShare = async () => {

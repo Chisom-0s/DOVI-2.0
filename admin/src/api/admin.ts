@@ -64,13 +64,14 @@ import type {
 
 const PAGE_SIZE_MAX = 100;
 
-export async function fetchAllPages(
+export async function fetchAllPagesWithMeta(
   path: string,
   extraParams: Record<string, any> = {}
-): Promise<any[]> {
+): Promise<{ items: any[]; reportedCount: number | null; truncated: boolean }> {
   const items: any[] = [];
   let page = 1;
   let totalExpected: number | null = null;
+  let hasNextAfterLoop = false;
 
   while (page <= 50) {
     const { data } = await apiClient.get(path, {
@@ -79,6 +80,8 @@ export async function fetchAllPages(
 
     if (Array.isArray(data)) {
       items.push(...data);
+      totalExpected = items.length;
+      hasNextAfterLoop = false;
       break;
     }
 
@@ -90,11 +93,28 @@ export async function fetchAllPages(
     }
 
     if (!data?.next || pageItems.length === 0 || (totalExpected !== null && items.length >= totalExpected)) {
+      hasNextAfterLoop = false;
       break;
     }
+    hasNextAfterLoop = true;
     page += 1;
   }
 
+  const truncated =
+    hasNextAfterLoop || (totalExpected !== null && totalExpected > items.length);
+
+  return {
+    items,
+    reportedCount: totalExpected,
+    truncated,
+  };
+}
+
+export async function fetchAllPages(
+  path: string,
+  extraParams: Record<string, any> = {}
+): Promise<any[]> {
+  const { items } = await fetchAllPagesWithMeta(path, extraParams);
   return items;
 }
 
@@ -419,9 +439,15 @@ export const adminApi = {
   // Dashboard Analytics
   // ============================================================
   getAnalyticsOverview: async (
-    range: AnalyticsRange = 'ALL'
+    range: AnalyticsRange = 'ALL',
+    _force = false
   ): Promise<AnalyticsOverviewResult & { sources: AnalyticsSourceStatus[]; discrepancies: string[] }> => {
     const sources: AnalyticsSourceStatus[] = [];
+    let productsMetaState: { ok: boolean; reportedCount: number | null; truncated: boolean } = {
+      ok: false,
+      reportedCount: null,
+      truncated: false,
+    };
 
     const loadAll = async (
       name: string,
@@ -429,12 +455,18 @@ export const adminApi = {
       params: Record<string, any> = {}
     ): Promise<any[] | null> => {
       try {
-        const items = await fetchAllPages(path, params);
-        sources.push({ name, ok: true, count: items.length, truncated: false });
+        const { items, reportedCount, truncated } = await fetchAllPagesWithMeta(path, params);
+        sources.push({ name, ok: true, count: items.length, truncated });
+        if (name === 'Products') {
+          productsMetaState = { ok: true, reportedCount, truncated };
+        }
         return items;
       } catch (err: any) {
         const msg = err?.response?.status ? `HTTP ${err.response.status}` : err?.message || 'request failed';
         sources.push({ name, ok: false, count: 0, error: msg });
+        if (name === 'Products') {
+          productsMetaState = { ok: false, reportedCount: null, truncated: false };
+        }
         return null;
       }
     };
@@ -471,16 +503,18 @@ export const adminApi = {
       );
     }
 
-    const visibleProducts = (products || []).filter(
-      (p: any) => p && p.status !== 'ARCHIVED' && p.status !== 'DELETED'
-    );
-
     const result = computeAnalytics({
       orders: orders || [],
       payments: payments || [],
       users: users || [],
       vendors: vendors || [],
-      products: visibleProducts,
+      products,
+      productsMeta: {
+        ok: productsMetaState.ok,
+        reportedCount: productsMetaState.reportedCount,
+        truncated: productsMetaState.truncated,
+        serverOverview,
+      },
       refunds: refunds || [],
       goals: goals || [],
       contributions: contributions || [],
@@ -490,6 +524,9 @@ export const adminApi = {
 
     for (const s of sources) {
       if (!s.ok) {
+        if (s.name === 'Products' && result.products.source_ok) {
+          continue; // Authoritative product counts were recovered from /admin/analytics/overview/
+        }
         result.warnings.push(`${s.name} could not be loaded (${s.error}); related figures are excluded.`);
       }
     }

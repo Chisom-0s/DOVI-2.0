@@ -30,7 +30,7 @@ export default function DashboardOverviewPage() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<APIError | null>(null);
 
-  const fetchOverview = useCallback(async (selectedRange: AnalyticsRange, showToast = false) => {
+  const fetchOverview = useCallback(async (selectedRange: AnalyticsRange, showToast = false, force = false) => {
     const cached = adminCache.get<DashboardData>('analytics:overview:' + selectedRange);
     if (showToast) {
       setIsRefreshing(true);
@@ -39,7 +39,7 @@ export default function DashboardOverviewPage() {
     }
     setError(null);
     try {
-      const res = await adminApi.getAnalyticsOverview(selectedRange);
+      const res = await adminApi.getAnalyticsOverview(selectedRange, showToast || force);
       setData(res);
       if (showToast) {
         toast.success('Analytics refreshed');
@@ -57,6 +57,16 @@ export default function DashboardOverviewPage() {
 
   useEffect(() => {
     fetchOverview(range);
+  }, [range, fetchOverview]);
+
+  useEffect(() => {
+    const handleProductsUpdated = () => {
+      void fetchOverview(range, false, true);
+    };
+    window.addEventListener('dovi-products-updated', handleProductsUpdated);
+    return () => {
+      window.removeEventListener('dovi-products-updated', handleProductsUpdated);
+    };
   }, [range, fetchOverview]);
 
   const formatCurrency = (val: string | number | null | undefined) => {
@@ -114,6 +124,20 @@ export default function DashboardOverviewPage() {
     by_status: {},
   };
 
+  const productsOverview = data.products || {
+    total: 0,
+    published: 0,
+    draft: 0,
+    paused: 0,
+    archived: 0,
+    inactive_or_unpublished: 0,
+    other: 0,
+    by_status: {},
+    source_ok: false,
+    truncated: false,
+    source: 'unavailable' as const,
+  };
+
   const revenueLabel =
     range === 'TODAY'
       ? 'Revenue (Today)'
@@ -124,6 +148,18 @@ export default function DashboardOverviewPage() {
       : 'Revenue (Fulfilled)';
 
   const primaryCards = [
+    {
+      label: 'Total Products',
+      value: productsOverview.source_ok
+        ? `${productsOverview.total.toLocaleString()} Products`
+        : 'Unavailable',
+      sub: productsOverview.source_ok
+        ? `${productsOverview.published} published · ${productsOverview.draft} draft · ${productsOverview.inactive_or_unpublished} inactive`
+        : 'Unable to load product totals from backend',
+      icon: '🛍️',
+      color: 'linear-gradient(135deg, #ff7a00 0%, #ea580c 100%)',
+      href: '/products',
+    },
     {
       label: 'Total Customers',
       value: data.users?.total ?? 0,
@@ -308,6 +344,66 @@ export default function DashboardOverviewPage() {
             <div style={{ ...widgetIconStyles, background: c.color }}>{c.icon}</div>
           </a>
         ))}
+      </div>
+
+      {/* Product Catalogue Overview */}
+      <div style={cardStyles}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <h3 style={cardTitleStyles}>
+            Product Catalogue Overview (
+            {productsOverview.source_ok ? `${productsOverview.total.toLocaleString()} Total Products` : 'Unavailable'}
+            )
+          </h3>
+          <a href="/products" style={{ fontSize: '12px', color: '#ff7a00', fontWeight: 600, textDecoration: 'none' }}>
+            Manage Products →
+          </a>
+        </div>
+        {productsOverview.source_ok ? (
+          <div style={statusBreakdownGridStyles}>
+            <div style={{ ...statusPillCardStyles, borderLeft: '4px solid #ff7a00' }}>
+              <span style={statusPillLabelStyles}>Total Products</span>
+              <span style={statusPillValueStyles}>{productsOverview.total.toLocaleString()}</span>
+              <span style={statusPillHintStyles}>All product records on DOVI</span>
+            </div>
+            <div style={{ ...statusPillCardStyles, borderLeft: '4px solid #10b981' }}>
+              <span style={statusPillLabelStyles}>Published Products</span>
+              <span style={statusPillValueStyles}>{productsOverview.published.toLocaleString()}</span>
+              <span style={statusPillHintStyles}>Live &amp; visible on storefront</span>
+            </div>
+            <div style={{ ...statusPillCardStyles, borderLeft: '4px solid #f59e0b' }}>
+              <span style={statusPillLabelStyles}>Draft Products</span>
+              <span style={statusPillValueStyles}>{productsOverview.draft.toLocaleString()}</span>
+              <span style={statusPillHintStyles}>Saved drafts awaiting publication</span>
+            </div>
+            <div style={{ ...statusPillCardStyles, borderLeft: '4px solid #6b7280' }}>
+              <span style={statusPillLabelStyles}>Inactive / Unpublished</span>
+              <span style={statusPillValueStyles}>{productsOverview.inactive_or_unpublished.toLocaleString()}</span>
+              <span style={statusPillHintStyles}>
+                {productsOverview.paused} paused · {productsOverview.archived} archived
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '13px', gap: '12px', flexWrap: 'wrap' }}>
+            <span>Unable to retrieve authoritative product totals from the backend right now.</span>
+            <button
+              type="button"
+              onClick={() => fetchOverview(range, true, true)}
+              style={{
+                padding: '6px 12px',
+                backgroundColor: '#dc2626',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              🔄 Retry
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Order Status Lifecycle Breakdown */}

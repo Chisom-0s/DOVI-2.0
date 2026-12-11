@@ -2,6 +2,11 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/product-page.js": {
+      "includeFiles": "dist/index.html"
+    }
+  },
   "headers": [
     {
       "source": "/robots.txt",
@@ -99,6 +104,14 @@
     {
       "source": "/r2-media/:path*",
       "destination": "https://pub-bea1ef75b06a40ca80bc2e2ce5c71fef.r2.dev/:path*"
+    },
+    {
+      "source": "/products/:id",
+      "destination": "/api/product-page?id=:id"
+    },
+    {
+      "source": "/products/:id/",
+      "destination": "/api/product-page?id=:id"
     },
     {
       "source": "/(.*)",

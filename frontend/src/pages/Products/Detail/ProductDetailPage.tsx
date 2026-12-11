@@ -19,6 +19,7 @@ import ProductRow from '@/components/product/ProductRow';
 import { Skeleton } from '@/components/common/Skeleton';
 import { formatPrice } from '@/utils/currency';
 import { NoInternetBanner } from '@/components/common/NoInternetBanner';
+import { applyProductHeadMetadata, restoreHomepageHeadMetadata } from '@/utils/productShareMeta';
 
 export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -74,8 +75,15 @@ export default function ProductDetailPage() {
     productRef.current = product;
     if (product) {
       recentlyViewedApi.recordView(product);
+      applyProductHeadMetadata(product);
     }
   }, [product]);
+
+  useEffect(() => {
+    return () => {
+      restoreHomepageHeadMetadata();
+    };
+  }, []);
 
   // Track the ID that was already fetched to completely avoid infinite re-render loops
   const lastFetchedIdRef = useRef<string | null>(null);
@@ -303,7 +311,7 @@ export default function ProductDetailPage() {
         {/* Left Column: Image Gallery & Socials */}
         <div style={leftColStyles}>
           <ProductImageGallery images={product.images || []} product={product} />
-          <ShareButtons productName={product.name} />
+          <ShareButtons productName={product.name} productId={product.id} />
         </div>
 
         {/* Right Column: Pricing, Variations and Primary CTAs */}

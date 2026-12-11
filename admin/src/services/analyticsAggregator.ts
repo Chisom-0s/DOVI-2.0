@@ -40,12 +40,34 @@ export interface AnalyticsSourceStatus {
   error?: string;
 }
 
+export interface ProductOverviewMetrics {
+  total: number;
+  published: number;
+  draft: number;
+  paused: number;
+  archived: number;
+  inactive_or_unpublished: number;
+  other: number;
+  by_status: Record<string, number>;
+  source_ok: boolean;
+  truncated: boolean;
+  source: 'catalog_records' | 'backend_aggregate' | 'reconciled' | 'unavailable';
+}
+
+export interface ProductSourceMeta {
+  ok: boolean;
+  reportedCount?: number | null;
+  truncated?: boolean;
+  serverOverview?: Record<string, any> | null;
+}
+
 export interface RawAnalyticsInput {
   orders: any[];
   payments?: any[] | null;
   users: any[];
   vendors: any[];
-  products: any[];
+  products: any[] | null;
+  productsMeta?: ProductSourceMeta;
   refunds: any[];
   goals: any[];
   contributions: any[];
@@ -59,7 +81,7 @@ export interface AnalyticsOverviewResult {
   generated_at: string;
   users: { total: number; new_in_range: number; new_today: number };
   vendors: { total: number; pending: number; approved: number };
-  products: { total: number };
+  products: ProductOverviewMetrics;
   orders: {
     total: number;
     by_status: Record<string, number>;
@@ -191,6 +213,199 @@ const isSave2OwnOrder = (o: any): boolean =>
   norm(o?.source) === 'SAVE2OWN' ||
   norm(o?.order_type) === 'SAVE2OWN';
 
+function optionalFiniteCount(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val) && val >= 0) return Math.floor(val);
+  return null;
+}
+
+/**
+ * Computes deduplicated, authoritative product catalogue totals and status breakdown
+ * matching backend `StatusC1aEnum` (`PUBLISHED`, `DRAFT`, `PAUSED`, `ARCHIVED`) and
+ * reconciling with server aggregate overview metrics when available.
+ */
+export function computeProductOverview(
+  rawProducts: any[] | null | undefined,
+  meta?: ProductSourceMeta
+): { metrics: ProductOverviewMetrics; warnings: string[] } {
+  const warnings: string[] = [];
+  const serverOv = meta?.serverOverview && typeof meta.serverOverview === 'object' ? meta.serverOverview : null;
+  const serverProductsObj =
+    serverOv?.products && typeof serverOv.products === 'object' ? serverOv.products : null;
+
+  const serverTotal =
+    optionalFiniteCount(serverOv?.total_products) ??
+    optionalFiniteCount(serverProductsObj?.total);
+  const serverPublished =
+    optionalFiniteCount(serverOv?.published_products) ??
+    optionalFiniteCount(serverProductsObj?.published);
+  const serverDraft =
+    optionalFiniteCount(serverOv?.draft_products) ??
+    optionalFiniteCount(serverProductsObj?.draft);
+  const serverPaused =
+    optionalFiniteCount(serverOv?.paused_products) ??
+    optionalFiniteCount(serverProductsObj?.paused);
+  const serverArchived =
+    optionalFiniteCount(serverOv?.archived_products) ??
+    optionalFiniteCount(serverProductsObj?.archived);
+  const serverInactive =
+    optionalFiniteCount(serverOv?.inactive_products) ??
+    optionalFiniteCount(serverOv?.unpublished_products) ??
+    optionalFiniteCount(serverProductsObj?.inactive_or_unpublished) ??
+    optionalFiniteCount(serverProductsObj?.inactive);
+
+  const listOk = meta?.ok !== undefined ? meta.ok : Array.isArray(rawProducts);
+  const truncated = Boolean(meta?.truncated);
+  const reportedCount = optionalFiniteCount(meta?.reportedCount);
+
+  if (!listOk) {
+    if (serverTotal !== null) {
+      const paused = serverPaused ?? 0;
+      const archived = serverArchived ?? 0;
+      const published = serverPublished ?? 0;
+      const draft = serverDraft ?? 0;
+      const inactive =
+        serverInactive !== null
+          ? serverInactive
+          : paused + archived > 0
+          ? paused + archived
+          : serverPublished !== null
+          ? Math.max(0, serverTotal - published - draft)
+          : 0;
+      return {
+        metrics: {
+          total: serverTotal,
+          published,
+          draft,
+          paused,
+          archived,
+          inactive_or_unpublished: inactive,
+          other: 0,
+          by_status: {
+            ...(published > 0 ? { PUBLISHED: published } : {}),
+            ...(draft > 0 ? { DRAFT: draft } : {}),
+            ...(paused > 0 ? { PAUSED: paused } : {}),
+            ...(archived > 0 ? { ARCHIVED: archived } : {}),
+          },
+          source_ok: true,
+          truncated: false,
+          source: 'backend_aggregate',
+        },
+        warnings,
+      };
+    }
+
+    return {
+      metrics: {
+        total: 0,
+        published: 0,
+        draft: 0,
+        paused: 0,
+        archived: 0,
+        inactive_or_unpublished: 0,
+        other: 0,
+        by_status: {},
+        source_ok: false,
+        truncated: false,
+        source: 'unavailable',
+      },
+      warnings,
+    };
+  }
+
+  const deduped = dedupe(
+    (rawProducts || []).filter((p) => p && (p.id || p.slug || p.reference_code)),
+    (p) => String(p?.id ?? p?.slug ?? p?.reference_code ?? '')
+  );
+
+  const byStatus: Record<string, number> = {};
+  let published = 0;
+  let draft = 0;
+  let paused = 0;
+  let archived = 0;
+  let otherInactive = 0;
+  let other = 0;
+
+  for (const p of deduped) {
+    const rawStatus = norm(p?.status) || (p?.is_active === false ? 'INACTIVE' : 'PUBLISHED');
+    byStatus[rawStatus] = (byStatus[rawStatus] || 0) + 1;
+
+    if (p?.is_active === false || p?.is_published === false) {
+      if (rawStatus === 'DRAFT') {
+        draft += 1;
+      } else if (rawStatus === 'PAUSED') {
+        paused += 1;
+      } else if (rawStatus === 'ARCHIVED' || rawStatus === 'DELETED') {
+        archived += 1;
+      } else {
+        otherInactive += 1;
+      }
+      continue;
+    }
+
+    if (rawStatus === 'PUBLISHED' || rawStatus === 'ACTIVE') {
+      published += 1;
+    } else if (rawStatus === 'DRAFT') {
+      draft += 1;
+    } else if (rawStatus === 'PAUSED') {
+      paused += 1;
+    } else if (rawStatus === 'ARCHIVED' || rawStatus === 'DELETED') {
+      archived += 1;
+    } else if (['INACTIVE', 'UNPUBLISHED', 'DISABLED', 'HIDDEN', 'SUSPENDED', 'REJECTED'].includes(rawStatus)) {
+      otherInactive += 1;
+    } else {
+      other += 1;
+    }
+  }
+
+  let total = deduped.length;
+  let inactiveOrUnpublished = paused + archived + otherInactive;
+  let source: ProductOverviewMetrics['source'] = 'catalog_records';
+
+  // If paginated response reported a higher count due to truncation, preserve authoritative total and warn
+  if (truncated && reportedCount !== null && reportedCount > total) {
+    warnings.push(
+      `Product list pagination stopped at ${total} of ${reportedCount} records; total reflects backend count.`
+    );
+    total = reportedCount;
+    source = 'reconciled';
+  }
+
+  // Reconcile against backend aggregate endpoint if it includes records excluded from default list (e.g. drafts/archived)
+  if (serverTotal !== null && serverTotal > total) {
+    const delta = serverTotal - total;
+    total = serverTotal;
+    if (serverPublished !== null) published = serverPublished;
+    if (serverDraft !== null) draft = serverDraft;
+    if (serverPaused !== null) paused = serverPaused;
+    if (serverArchived !== null) archived = serverArchived;
+    if (serverInactive !== null) {
+      inactiveOrUnpublished = serverInactive;
+    } else if (serverPaused !== null || serverArchived !== null || serverDraft !== null) {
+      inactiveOrUnpublished = Math.max(paused + archived + otherInactive, total - published - draft);
+    } else {
+      inactiveOrUnpublished += delta;
+    }
+    source = 'reconciled';
+  }
+
+  return {
+    metrics: {
+      total,
+      published,
+      draft,
+      paused,
+      archived,
+      inactive_or_unpublished: inactiveOrUnpublished,
+      other,
+      by_status: byStatus,
+      source_ok: true,
+      truncated,
+      source,
+    },
+    warnings,
+  };
+}
+
 export function computeAnalytics(input: RawAnalyticsInput): AnalyticsOverviewResult {
   const now = input.now ?? new Date();
   const range = input.range ?? 'ALL';
@@ -309,6 +524,13 @@ export function computeAnalytics(input: RawAnalyticsInput): AnalyticsOverviewRes
       created_at: String(o?.created_at ?? ''),
     }));
 
+  // ---- Products ----
+  const { metrics: productOverview, warnings: productWarnings } = computeProductOverview(
+    input.products,
+    input.productsMeta
+  );
+  warnings.push(...productWarnings);
+
   return {
     range,
     generated_at: now.toISOString(),
@@ -318,7 +540,7 @@ export function computeAnalytics(input: RawAnalyticsInput): AnalyticsOverviewRes
       new_today: users.filter((u) => (ts(u?.date_joined) ?? -1) >= todayStart).length,
     },
     vendors: { total: vendors.length, pending: vendorPending, approved: vendorApproved },
-    products: { total: (input.products || []).length },
+    products: productOverview,
     orders: {
       total: ordersInRange.length,
       by_status: byStatus,
