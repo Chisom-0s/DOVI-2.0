@@ -1093,6 +1093,13 @@ export interface CheckoutSession {
   requires_delivery_confirmation?: boolean;
   delivery_confirmation_status?: DeliveryConfirmationStatus;
   route_updated_at_snapshot?: string | null;
+  // Save2Own delivery-only completion checkout fields
+  source?: string;
+  order_type?: string;
+  is_save2own_delivery_only?: boolean;
+  save2own_goal_id?: string;
+  save2own_goal_reference?: string;
+  save2own_paid_product_amount?: string;
 }
 
 
@@ -1116,6 +1123,12 @@ export interface DeliveryCalculationResult {
 
 export interface Order {
   requires_manual_quote?: boolean;
+  source?: string;
+  order_type?: string;
+  save2own_goal_id?: string;
+  save2own_goal_reference?: string;
+  product_paid_via_save2own?: boolean;
+  save2own_paid_product_amount?: string;
 }
 
 // ----------------------------------------------------------

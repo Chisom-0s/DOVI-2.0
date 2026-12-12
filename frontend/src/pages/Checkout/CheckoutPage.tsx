@@ -1,13 +1,20 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGiveaway } from '@/contexts/GiveawayContext';
 import { authApi } from '@/api/auth';
-import { checkoutApi } from '@/api/checkout';
+import { checkoutApi, getLocalOrdersMap } from '@/api/checkout';
 import { deliveryApi } from '@/api/delivery';
 import { paymentsApi } from '@/api/payments';
+import { save2ownApi } from '@/api/save2own';
+import {
+  buildSave2OwnCartItem,
+  computeSave2OwnDeliverySummary,
+  evaluateSave2OwnDeliveryGuard,
+  getSave2OwnDeliveryRecord,
+} from '@/utils/save2ownDeliveryCheckout';
 import {
   NIGERIAN_STATES,
   resolveCanonicalStateName,
@@ -21,6 +28,7 @@ import type {
   CartItem,
   DeliveryCalculationResult,
   DeliveryRoute,
+  Save2OwnGoal,
 } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 import { getProductImageUrl, CLEAN_PRODUCT_PLACEHOLDER } from '@/utils/image';
@@ -29,8 +37,16 @@ const DOVI_SUPPORT_WHATSAPP = '2347067402413';
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const save2ownGoalId = searchParams.get('save2ownGoalId');
+  const isSave2OwnMode = Boolean(save2ownGoalId);
   const { isAuthenticated, user } = useAuth();
   const { cart, isLoading: cartLoading, selectedItemIds, selectedCartSnapshot } = useCart();
+
+  // Save2Own Delivery-Only Checkout State
+  const [save2ownGoal, setSave2ownGoal] = useState<Save2OwnGoal | null>(null);
+  const [isLoadingSave2Own, setIsLoadingSave2Own] = useState<boolean>(Boolean(save2ownGoalId));
+  const [save2ownLoadError, setSave2ownLoadError] = useState<string | null>(null);
   const {
     promotion: giveawayPromo,
     isActive: isGiveawayActive,
@@ -95,8 +111,54 @@ export default function CheckoutPage() {
     is_default: true,
   });
 
-  // Selected items from cart (strictly selective checkout — unselected items remain in cart)
+  // Load Save2Own goal when in Save2Own delivery-only completion mode
+  useEffect(() => {
+    if (!save2ownGoalId) {
+      setSave2ownGoal(null);
+      setIsLoadingSave2Own(false);
+      setSave2ownLoadError(null);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingSave2Own(true);
+    setSave2ownLoadError(null);
+    save2ownApi
+      .getGoal(save2ownGoalId)
+      .then((goalData) => {
+        if (!cancelled) {
+          setSave2ownGoal(goalData);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setSave2ownLoadError(err?.message || 'Unable to load your Save2Own goal.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingSave2Own(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [save2ownGoalId]);
+
+  const save2ownDeliveryGuard = useMemo(() => {
+    if (!isSave2OwnMode || !save2ownGoal) return null;
+    const record = getSave2OwnDeliveryRecord(save2ownGoal.id);
+    const localOrders = getLocalOrdersMap();
+    const matchingOrder =
+      (record?.order_reference && localOrders[record.order_reference]) ||
+      ((save2ownGoal as any).order_reference && localOrders[(save2ownGoal as any).order_reference]) ||
+      Object.values(localOrders).find((o) => o.save2own_goal_id === save2ownGoal.id) ||
+      null;
+    return evaluateSave2OwnDeliveryGuard(save2ownGoal, record, matchingOrder);
+  }, [isSave2OwnMode, save2ownGoal]);
+
+  // Selected items from cart (or synthetic single item for Save2Own delivery-only checkout)
   const effectiveItems: CartItem[] = useMemo(() => {
+    if (isSave2OwnMode) {
+      return save2ownGoal ? [buildSave2OwnCartItem(save2ownGoal)] : [];
+    }
     if (selectedCartSnapshot?.items && selectedCartSnapshot.items.length > 0) {
       return selectedCartSnapshot.items;
     }
@@ -104,7 +166,7 @@ export default function CheckoutPage() {
     if (!selectedItemIds || selectedItemIds.size === 0) return cart.items;
     const filtered = cart.items.filter((i) => selectedItemIds.has(i.id));
     return filtered.length > 0 ? filtered : cart.items;
-  }, [selectedCartSnapshot?.items, cart?.items, selectedItemIds]);
+  }, [isSave2OwnMode, save2ownGoal, selectedCartSnapshot?.items, cart?.items, selectedItemIds]);
 
   // Fetch routes and addresses
   const fetchData = useCallback(async () => {
@@ -340,15 +402,34 @@ export default function CheckoutPage() {
     if (!isAuthenticated) {
       toast('Please sign in or create an account to finalize your order.', { icon: '🔐' });
       navigate('/login', {
-        state: { from: '/checkout' },
+        state: { from: isSave2OwnMode && save2ownGoalId ? `/checkout?save2ownGoalId=${save2ownGoalId}` : '/checkout' },
       });
       return;
     }
 
+    // 1b. Save2Own delivery-only guard check (prevent double charging / unfunded checkout)
+    if (isSave2OwnMode) {
+      if (!save2ownGoal) {
+        toast.error('Unable to load your Save2Own goal details.');
+        return;
+      }
+      if (save2ownDeliveryGuard && !save2ownDeliveryGuard.canProceedToDeliveryCheckout) {
+        toast.error(save2ownDeliveryGuard.message);
+        if (save2ownDeliveryGuard.orderReference) {
+          navigate(`/dashboard/orders/${save2ownDeliveryGuard.orderReference}`);
+        }
+        return;
+      }
+    }
+
     // 2. Cart items check
     if (!effectiveItems || effectiveItems.length === 0) {
-      toast.error('Your shopping cart is empty. Please add items before checking out.');
-      navigate('/cart');
+      toast.error(
+        isSave2OwnMode
+          ? 'Could not resolve your Save2Own product details.'
+          : 'Your shopping cart is empty. Please add items before checking out.'
+      );
+      navigate(isSave2OwnMode ? '/dashboard/save2own' : '/cart');
       return;
     }
 
@@ -450,14 +531,16 @@ export default function CheckoutPage() {
       return;
     }
 
-    // 9. Enforce Minimum Checkout Order Value
-    const minSettings = await paymentsApi.getMinimumOrderSettings();
-    const subtotalVal = deliveryCalculation ? deliveryCalculation.product_subtotal : Number(cart?.subtotal || 0);
-    if (minSettings.enabled && subtotalVal > 0 && subtotalVal < minSettings.minimum_amount) {
-      const remaining = minSettings.minimum_amount - subtotalVal;
-      toast.error(`Minimum order subtotal is ₦${minSettings.minimum_amount.toLocaleString()}. Please add ₦${remaining.toLocaleString()} more to proceed.`);
-      navigate('/cart');
-      return;
+    // 9. Enforce Minimum Checkout Order Value (skipped for Save2Own delivery-only settlement)
+    if (!isSave2OwnMode) {
+      const minSettings = await paymentsApi.getMinimumOrderSettings();
+      const subtotalVal = deliveryCalculation ? deliveryCalculation.product_subtotal : Number(cart?.subtotal || 0);
+      if (minSettings.enabled && subtotalVal > 0 && subtotalVal < minSettings.minimum_amount) {
+        const remaining = minSettings.minimum_amount - subtotalVal;
+        toast.error(`Minimum order subtotal is ₦${minSettings.minimum_amount.toLocaleString()}. Please add ₦${remaining.toLocaleString()} more to proceed.`);
+        navigate('/cart');
+        return;
+      }
     }
 
     // 10. Verify Delivery Fee Calculation
@@ -492,16 +575,18 @@ export default function CheckoutPage() {
 
     setIsSubmitting(true);
     try {
-      let finalSnapshot = selectedCartSnapshot ? { ...selectedCartSnapshot } : {
-        id: `cart_${Date.now()}`,
-        items: [...effectiveItems],
-        subtotal: computedSubtotal,
-        item_count: effectiveItems.length,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
+      let finalSnapshot = (!isSave2OwnMode && selectedCartSnapshot)
+        ? { ...selectedCartSnapshot }
+        : {
+            id: isSave2OwnMode && save2ownGoal ? `s2o_cart_${save2ownGoal.id}` : `cart_${Date.now()}`,
+            items: [...effectiveItems],
+            subtotal: isSave2OwnMode ? '0' : String(computedSubtotal),
+            item_count: effectiveItems.length,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
 
-      if (claimedGift) {
+      if (!isSave2OwnMode && claimedGift) {
         const giftItemEntry: any = {
           id: claimedGift.id || 'promo-gift-earpod-2026',
           product_id: claimedGift.product_id || 'promo-gift-earpod-2026',
@@ -530,7 +615,7 @@ export default function CheckoutPage() {
       const session = await checkoutApi.initializeSession({
         delivery_address_id: selectedAddressId || activeAddress?.id || 'addr_custom',
         delivery_method_id: 'dovi_direct_delivery',
-        delivery_method: 'DOVI Direct Delivery',
+        delivery_method: isSave2OwnMode ? 'DOVI Direct Delivery (Save2Own)' : 'DOVI Direct Delivery',
         destination_state: effectiveState,
         destination_city: effectiveCity,
         destination_address: formattedAddress,
@@ -539,9 +624,17 @@ export default function CheckoutPage() {
         delivery_calculation: deliveryCalculation || undefined,
         cart_snapshot: finalSnapshot as any,
         delivery_address: activeAddress || undefined,
+        ...(isSave2OwnMode && save2ownGoal
+          ? {
+              is_save2own_delivery_only: true,
+              save2own_goal_id: save2ownGoal.id,
+              save2own_goal_reference: save2ownGoal.reference_code,
+              save2own_paid_product_amount: save2ownDeliverySummary?.productPricePaid ?? computedSubtotal,
+            }
+          : {}),
       });
 
-      if (claimedGift && session) {
+      if (!isSave2OwnMode && claimedGift && session) {
         try {
           await claimGift(session.order_reference || session.id, computedSubtotal);
         } catch {}
@@ -597,10 +690,20 @@ export default function CheckoutPage() {
   }, [effectiveItems]);
 
   const deliveryFee = deliveryCalculation && deliveryCalculation.total_delivery_fee !== null ? deliveryCalculation.total_delivery_fee : null;
-  const totalPayable = deliveryFee !== null ? Number((computedSubtotal + deliveryFee).toFixed(2)) : null;
+  const save2ownDeliverySummary = useMemo(
+    () => (isSave2OwnMode ? computeSave2OwnDeliverySummary(save2ownGoal, deliveryFee) : null),
+    [isSave2OwnMode, save2ownGoal, deliveryFee]
+  );
+  // In Save2Own delivery-only mode, total payable is STRICTLY the delivery fee only (never charging product price again)
+  const totalPayable = isSave2OwnMode
+    ? save2ownDeliverySummary?.totalPayableNow ?? null
+    : deliveryFee !== null
+    ? Number((computedSubtotal + deliveryFee).toFixed(2))
+    : null;
 
-  // Auto-detect DOVI Launch Giveaway eligibility
+  // Auto-detect DOVI Launch Giveaway eligibility (standard cart purchases only)
   useEffect(() => {
+    if (isSave2OwnMode) return;
     const minQualifying = giveawayPromo?.qualifying_subtotal || 30000;
     if (!computedSubtotal || computedSubtotal < minQualifying) {
       if (claimedGift) {
@@ -634,8 +737,80 @@ export default function CheckoutPage() {
     giveawayPromo,
   ]);
 
-  // Empty Cart View
-  if (!cartLoading && effectiveItems.length === 0) {
+  // Loading / Guard Views for Save2Own Delivery-Only Mode
+  if (isSave2OwnMode && isLoadingSave2Own) {
+    return (
+      <div className="container" style={pageStyles}>
+        <Skeleton width="280px" height="32px" borderRadius="var(--radius-md)" />
+        <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <Skeleton width="100%" height="180px" borderRadius="var(--radius-lg)" />
+          <Skeleton width="100%" height="220px" borderRadius="var(--radius-lg)" />
+        </div>
+      </div>
+    );
+  }
+
+  if (isSave2OwnMode && (save2ownLoadError || !save2ownGoal)) {
+    return (
+      <div className="container" style={pageStyles}>
+        <div style={emptyStyles}>
+          <span style={{ fontSize: '2.5rem' }}>🎯</span>
+          <h3 style={emptyTitleStyles}>Save2Own Goal Unavailable</h3>
+          <p style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-4)' }}>
+            {save2ownLoadError || 'We could not load the selected Save2Own savings goal.'}
+          </p>
+          <Link to="/dashboard/save2own" style={primaryBtnStyles}>Back to Save2Own Goals</Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isSave2OwnMode && save2ownDeliveryGuard && !save2ownDeliveryGuard.canProceedToDeliveryCheckout) {
+    return (
+      <div className="container" style={pageStyles}>
+        <div style={emptyStyles}>
+          <span style={{ fontSize: '2.5rem' }}>
+            {save2ownDeliveryGuard.reason === 'DELIVERY_ALREADY_PAID'
+              ? '✅'
+              : save2ownDeliveryGuard.reason === 'DELIVERY_PAYMENT_PENDING_VERIFICATION'
+              ? '⏳'
+              : '🎯'}
+          </span>
+          <h3 style={emptyTitleStyles}>
+            {save2ownDeliveryGuard.reason === 'DELIVERY_ALREADY_PAID'
+              ? 'Delivery Payment Already Confirmed'
+              : save2ownDeliveryGuard.reason === 'DELIVERY_PAYMENT_PENDING_VERIFICATION'
+              ? 'Delivery Fee Payment Pending Verification'
+              : 'Savings Goal Not Yet Completed'}
+          </h3>
+          <p style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)', marginBottom: 'var(--space-4)', maxWidth: '520px' }}>
+            {save2ownDeliveryGuard.message}
+          </p>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {save2ownDeliveryGuard.orderReference && (
+              <Link to={`/dashboard/orders/${save2ownDeliveryGuard.orderReference}`} style={primaryBtnStyles}>
+                View Order &amp; Track Delivery
+              </Link>
+            )}
+            <Link
+              to={`/save2own/goals/${save2ownGoal?.id || save2ownGoalId || ''}`}
+              style={{
+                ...primaryBtnStyles,
+                backgroundColor: '#ffffff',
+                color: 'var(--color-primary)',
+                border: '1px solid var(--color-primary)',
+              }}
+            >
+              Back to Save2Own Goal
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Empty Cart View (normal checkout only)
+  if (!isSave2OwnMode && !cartLoading && effectiveItems.length === 0) {
     return (
       <div className="container" style={pageStyles}>
         <div style={emptyStyles}>
@@ -690,7 +865,47 @@ export default function CheckoutPage() {
 
   return (
     <div className="container" style={pageStyles}>
-      <h1 style={pageTitleStyles}>Checkout — Direct Delivery</h1>
+      <h1 style={pageTitleStyles}>
+        {isSave2OwnMode ? 'Save2Own Delivery Checkout' : 'Checkout — Direct Delivery'}
+      </h1>
+
+      {isSave2OwnMode && save2ownGoal && save2ownDeliverySummary && (
+        <div
+          style={{
+            backgroundColor: '#f0fdf4',
+            border: '1.5px solid #86efac',
+            borderRadius: '12px',
+            padding: '16px 20px',
+            marginBottom: '20px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '14px', fontWeight: 800, color: '#14532d' }}>
+              🎯 Save2Own Product Fully Paid — Delivery-Only Checkout
+            </div>
+            <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#166534', lineHeight: 1.5 }}>
+              Your product (<strong>{save2ownGoal.product?.name || 'Save2Own Product'}</strong> — {formatCurrency(save2ownDeliverySummary.productPricePaid)}) is already fully funded through Save2Own. Select or add your delivery address below to pay <strong>ONLY the delivery fee</strong>.
+            </p>
+          </div>
+          <Link
+            to={`/save2own/goals/${save2ownGoal.id}`}
+            style={{
+              fontSize: '12px',
+              fontWeight: 700,
+              color: '#15803d',
+              textDecoration: 'underline',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            ← View Completed Savings Goal
+          </Link>
+        </div>
+      )}
 
       <div className="checkout-layout-grid">
         {/* Main Column */}
@@ -1102,59 +1317,124 @@ export default function CheckoutPage() {
 
         {/* Order Summary & Pricing Sidebar */}
         <div style={summaryCardStyles}>
-          <h3 style={summaryTitleStyles}>Price Breakdown</h3>
+          <h3 style={summaryTitleStyles}>
+            {isSave2OwnMode ? 'Save2Own Delivery-Only Summary' : 'Price Breakdown'}
+          </h3>
 
-          {/* Product Subtotal */}
-          <div style={summaryRowStyles}>
-            <span style={{ color: '#4b5563' }}>Product Subtotal</span>
-            <span style={summaryValStyles}>{formatCurrency(computedSubtotal)}</span>
-          </div>
-
-          {/* Product Discount Savings */}
-          {totalDiscountSavings > 0 && (
-            <div style={{ ...summaryRowStyles, color: '#15803d' }}>
-              <span style={{ color: '#15803d', fontWeight: 600 }}>Discount Savings</span>
-              <span style={{ ...summaryValStyles, color: '#15803d', fontWeight: 700 }}>
-                -{formatCurrency(totalDiscountSavings)}
-              </span>
-            </div>
-          )}
-
-          {/* DOVI Launch Giveaway Free EarPod line */}
-          {claimedGift && (
-            <div style={summaryRowStyles}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <span style={{ color: '#15803d', fontWeight: 600 }}>DOVI Launch Giveaway</span>
-                <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px' }}>
-                  FREE
+          {isSave2OwnMode && save2ownDeliverySummary ? (
+            <>
+              <div style={summaryRowStyles}>
+                <span style={{ color: '#4b5563' }}>Product Price</span>
+                <span style={{ ...summaryValStyles, color: '#15803d' }}>
+                  {formatCurrency(save2ownDeliverySummary.productPricePaid)}
                 </span>
               </div>
-              <span style={{ ...summaryValStyles, color: '#15803d', fontWeight: 700 }}>₦0.00</span>
-            </div>
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: '#15803d',
+                  fontWeight: 700,
+                  marginTop: '-6px',
+                  marginBottom: '8px',
+                  backgroundColor: '#ecfdf5',
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                }}
+              >
+                ✓ Already paid through Save2Own
+              </div>
+
+              <div style={summaryRowStyles}>
+                <span style={{ color: '#4b5563' }}>Savings Completed</span>
+                <span style={{ ...summaryValStyles, color: '#15803d', fontWeight: 700 }}>
+                  Fully Funded (100%)
+                </span>
+              </div>
+
+              <div style={summaryRowStyles}>
+                <span style={{ color: '#4b5563' }}>Remaining Product Balance</span>
+                <span style={{ ...summaryValStyles, color: '#0f172a', fontWeight: 700 }}>₦0</span>
+              </div>
+
+              <div style={summaryRowStyles}>
+                <span style={{ color: '#4b5563' }}>Delivery Fee</span>
+                <span
+                  style={{
+                    ...summaryValStyles,
+                    color: deliveryFee !== null ? '#047857' : '#d97706',
+                  }}
+                >
+                  {deliveryFee !== null ? formatCurrency(deliveryFee) : 'Select Destination'}
+                </span>
+              </div>
+
+              <hr style={dividerStyles} />
+
+              <div style={{ ...summaryRowStyles, fontSize: '16px', fontWeight: 800 }}>
+                <span style={{ color: '#111827' }}>Total Payable Now</span>
+                <span style={{ color: 'var(--color-primary)' }}>
+                  {totalPayable !== null ? formatCurrency(totalPayable) : 'Delivery Fee Only'}
+                </span>
+              </div>
+              <div style={{ fontSize: '11px', color: '#475569', marginTop: '-4px' }}>
+                Delivery fee only — you are NOT charged the product price again.
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Product Subtotal */}
+              <div style={summaryRowStyles}>
+                <span style={{ color: '#4b5563' }}>Product Subtotal</span>
+                <span style={summaryValStyles}>{formatCurrency(computedSubtotal)}</span>
+              </div>
+
+              {/* Product Discount Savings */}
+              {totalDiscountSavings > 0 && (
+                <div style={{ ...summaryRowStyles, color: '#15803d' }}>
+                  <span style={{ color: '#15803d', fontWeight: 600 }}>Discount Savings</span>
+                  <span style={{ ...summaryValStyles, color: '#15803d', fontWeight: 700 }}>
+                    -{formatCurrency(totalDiscountSavings)}
+                  </span>
+                </div>
+              )}
+
+              {/* DOVI Launch Giveaway Free EarPod line */}
+              {claimedGift && (
+                <div style={summaryRowStyles}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <span style={{ color: '#15803d', fontWeight: 600 }}>DOVI Launch Giveaway</span>
+                    <span style={{ backgroundColor: '#dcfce7', color: '#15803d', fontSize: '9px', fontWeight: 800, padding: '1px 5px', borderRadius: '4px' }}>
+                      FREE
+                    </span>
+                  </div>
+                  <span style={{ ...summaryValStyles, color: '#15803d', fontWeight: 700 }}>₦0.00</span>
+                </div>
+              )}
+
+              {/* Delivery Fee */}
+              <div style={summaryRowStyles}>
+                <span style={{ color: '#4b5563' }}>Delivery Fee</span>
+                <span
+                  style={{
+                    ...summaryValStyles,
+                    color: deliveryFee !== null ? '#047857' : '#d97706',
+                  }}
+                >
+                  {deliveryFee !== null ? formatCurrency(deliveryFee) : 'Not Configured'}
+                </span>
+              </div>
+
+              <hr style={dividerStyles} />
+
+              {/* Total Amount Payable */}
+              <div style={{ ...summaryRowStyles, fontSize: '16px', fontWeight: 800 }}>
+                <span style={{ color: '#111827' }}>Total Amount Payable</span>
+                <span style={{ color: 'var(--color-primary)' }}>
+                  {totalPayable !== null ? formatCurrency(totalPayable) : `${formatCurrency(computedSubtotal)} + Delivery`}
+                </span>
+              </div>
+            </>
           )}
-
-          {/* Delivery Fee */}
-          <div style={summaryRowStyles}>
-            <span style={{ color: '#4b5563' }}>Delivery Fee</span>
-            <span
-              style={{
-                ...summaryValStyles,
-                color: deliveryFee !== null ? '#047857' : '#d97706',
-              }}
-            >
-              {deliveryFee !== null ? formatCurrency(deliveryFee) : 'Not Configured'}
-            </span>
-          </div>
-
-          <hr style={dividerStyles} />
-
-          {/* Total Amount Payable */}
-          <div style={{ ...summaryRowStyles, fontSize: '16px', fontWeight: 800 }}>
-            <span style={{ color: '#111827' }}>Total Amount Payable</span>
-            <span style={{ color: 'var(--color-primary)' }}>
-              {totalPayable !== null ? formatCurrency(totalPayable) : `${formatCurrency(computedSubtotal)} + Delivery`}
-            </span>
-          </div>
 
           {/* Destination Status Message & Action CTA */}
           {!hasDestination ? (
@@ -1337,6 +1617,8 @@ export default function CheckoutPage() {
             >
               {isSubmitting
                 ? 'Initializing Payment...'
+                : isSave2OwnMode
+                ? `Pay Delivery Fee Only (${formatCurrency(totalPayable)})`
                 : `Proceed to Pay (${formatCurrency(totalPayable)})`}
             </button>
           )}

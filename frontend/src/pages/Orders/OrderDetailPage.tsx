@@ -15,6 +15,7 @@ import type {
 } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 import { normalizeUrl } from '@/utils/image';
+import { saveSave2OwnDeliveryRecord } from '@/utils/save2ownDeliveryCheckout';
 
 const CUSTOMER_ORDER_STEPS = [
   { key: 'PAYMENT_PENDING', label: 'Payment Pending' },
@@ -120,15 +121,40 @@ export default function OrderDetailPage() {
         }
       }
 
+      const isSave2OwnOrder = Boolean(
+        order.source === 'SAVE2OWN' ||
+          order.order_type === 'SAVE2OWN' ||
+          order.save2own_goal_id ||
+          order.product_paid_via_save2own
+      );
+      const payableAmount = isSave2OwnOrder ? String(order.delivery_fee || order.total) : String(order.total);
+      const effectiveNotes = isSave2OwnOrder
+        ? `[SAVE2OWN DELIVERY FEE ONLY | Goal: ${order.save2own_goal_reference || order.save2own_goal_id || order.reference}]${resubmitNotes.trim() ? ` ${resubmitNotes.trim()}` : ''}`
+        : resubmitNotes.trim() || undefined;
+
       await paymentsApi.submitPaymentEvidence({
         order_reference: order.reference,
         sender_bank: finalBank,
         sender_account_name: resubmitAccountName.trim(),
         transaction_reference: resubmitRef.trim(),
-        amount: String(order.total),
+        amount: payableAmount,
+        subtotal: isSave2OwnOrder ? '0' : String(order.subtotal || '0'),
+        delivery_fee: String(order.delivery_fee || '0'),
         payment_proof_url: proofUrl,
-        notes: resubmitNotes.trim() || undefined,
+        notes: effectiveNotes,
       });
+
+      if (isSave2OwnOrder && order.save2own_goal_id) {
+        saveSave2OwnDeliveryRecord({
+          goal_id: order.save2own_goal_id,
+          goal_reference: order.save2own_goal_reference,
+          order_reference: order.reference,
+          product_price_paid: Number(order.save2own_paid_product_amount || order.subtotal || 0),
+          delivery_fee: Number(order.delivery_fee || 0),
+          delivery_payment_status: 'PENDING_VERIFICATION',
+          updated_at: new Date().toISOString(),
+        });
+      }
 
       toast.success('Bank transfer evidence submitted successfully! Our team is verifying your payment.');
       setShowResubmitModal(false);

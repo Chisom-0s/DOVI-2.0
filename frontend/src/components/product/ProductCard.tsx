@@ -10,6 +10,7 @@ import type { ProductSummary } from '@/types';
 import { ItemImageLoader } from '@/components/common/ItemImageLoader';
 import { isDiscountActiveNow } from '@/services/homepagePlacementService';
 import { useSharedClock } from '@/utils/clock';
+import { getDealsCountdownState } from '@/utils/dealsCountdown';
 
 interface ProductCardProps {
   key?: string;
@@ -76,31 +77,23 @@ export default function ProductCard({ product }: ProductCardProps) {
     }
   };
 
-  // Discount validation
+  // Discount validation & dynamic campaign countdown (consistent across desktop and mobile)
   const isDiscountValid = product.discount_config
     ? isDiscountActiveNow(product.discount_config, now)
     : Boolean(product.is_discount || (product.discount_percentage && product.discount_percentage > 0));
 
-  // Individual countdown string calculation
-  let countdownText: string | null = null;
-  if (isDiscountValid && product.discount_config?.end_time) {
-    const endMs = new Date(product.discount_config.end_time).getTime();
-    const diff = endMs - now.getTime();
-    if (!isNaN(endMs) && diff > 0) {
-      const hours = Math.floor(diff / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-      const pad = (n: number) => String(n).padStart(2, '0');
-
-      if (hours >= 24) {
-        const days = Math.floor(hours / 24);
-        const remH = hours % 24;
-        countdownText = `${days}d ${pad(remH)}h ${pad(minutes)}m`;
-      } else {
-        countdownText = `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
-      }
-    }
-  }
+  const countdownState = product.discount_config?.end_time
+    ? getDealsCountdownState(product.discount_config.end_time, now)
+    : null;
+  const countdownText =
+    isDiscountValid && countdownState && !countdownState.isExpired
+      ? countdownState.formatted
+      : null;
+  const isDealExpired = Boolean(
+    product.discount_config?.end_time &&
+      product.discount_config?.is_active !== false &&
+      countdownState?.isExpired
+  );
 
   // Price calculations
   const effectiveSellingPrice = isDiscountValid
@@ -188,13 +181,17 @@ export default function ProductCard({ product }: ProductCardProps) {
           {product.name}
         </h3>
 
-        {/* Individual Countdown Timer (only when timed discount is active) */}
-        {countdownText && (
+        {/* Individual Countdown Timer (dynamic from campaign end date; shows ended state when expired) */}
+        {countdownText ? (
           <div style={countdownPillStyles}>
             <span style={{ fontSize: '10px' }}>⏱️</span>
             <span>Ends in {countdownText}</span>
           </div>
-        )}
+        ) : isDealExpired ? (
+          <div style={expiredPillStyles}>
+            <span>Offer Ended</span>
+          </div>
+        ) : null}
 
         {/* Price & Add to Cart Action Row */}
         <div style={footerStyles}>
@@ -371,6 +368,22 @@ const countdownPillStyles: React.CSSProperties = {
   color: '#dc2626',
   backgroundColor: '#fef2f2',
   border: '1px solid #fee2e2',
+  padding: '2px 6px',
+  borderRadius: '4px',
+  width: 'fit-content',
+  lineHeight: 1.2,
+  marginTop: '1px',
+};
+
+const expiredPillStyles: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '4px',
+  fontSize: '10px',
+  fontWeight: 700,
+  color: '#475569',
+  backgroundColor: '#f1f5f9',
+  border: '1px solid #cbd5e1',
   padding: '2px 6px',
   borderRadius: '4px',
   width: 'fit-content',

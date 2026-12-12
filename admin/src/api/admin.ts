@@ -1163,42 +1163,115 @@ export const adminApi = {
     }
   },
 
-  markOrderDelivered: async (id: string, notes?: string): Promise<Order> => {
-    const encoded = encodeURIComponent(id);
-    try {
-      await apiClient.post(`/api/v1/orders/${encoded}/transition/`, {
-        status: 'DELIVERED',
-        notes,
-        reason: notes,
-      });
-      return await adminApi.getOrder(id);
-    } catch (directErr: any) {
-      const httpStatus = directErr?.response?.status;
-      if (httpStatus && httpStatus !== 400 && httpStatus !== 409) {
-        throw normalizeApiError(directErr);
-      }
-      // If the backend state machine requires intermediate states before DELIVERED,
-      // advance cleanly behind the scenes so a single admin click reaches DELIVERED.
-      const stepPath = ['PAID', 'PROCESSING', 'SHIPPED', 'DELIVERED'];
-      let reachedDelivered = false;
-      let lastErr: any = directErr;
-      for (const step of stepPath) {
+  markOrderDelivered: async (id: string, notes?: string, orderReference?: string): Promise<Order> => {
+    const candidateIds = Array.from(
+      new Set([id, orderReference].map((v) => String(v || '').trim()).filter(Boolean))
+    );
+    if (candidateIds.length === 0) {
+      throw { message: 'Invalid order identifier.', status: 400 };
+    }
+
+    const isPersistedDelivered = (order: any): boolean => {
+      const s = String(order?.status || '').toUpperCase();
+      return s === 'DELIVERED' || s === 'RECEIVED' || s === 'COMPLETED';
+    };
+
+    const tryTransitionIdentifier = async (identifier: string): Promise<Order> => {
+      const encoded = encodeURIComponent(identifier);
+      const transitionTo = async (status: string, includeNotes = false) => {
+        await apiClient.post(`/api/v1/orders/${encoded}/transition/`, {
+          status,
+          ...(includeNotes && notes ? { notes, reason: notes } : {}),
+        });
+      };
+
+      // 1. Attempt direct transition to DELIVERED
+      try {
+        await transitionTo('DELIVERED', true);
+      } catch (directErr: any) {
+        const httpStatus = directErr?.response?.status;
+        if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
+          throw directErr;
+        }
+        // 2. Backend state machine enforces intermediate transitions:
+        // PENDING_PAYMENT -> PAID -> PROCESSING -> SHIPPED -> IN_TRANSIT -> DELIVERED
+        const orderedPath = ['PAID', 'PROCESSING', 'SHIPPED', 'IN_TRANSIT', 'DELIVERED'];
+        let currentOrder: any = null;
         try {
-          await apiClient.post(`/api/v1/orders/${encoded}/transition/`, {
-            status: step,
-            notes: step === 'DELIVERED' ? notes : undefined,
-            reason: step === 'DELIVERED' ? notes : undefined,
-          });
-          if (step === 'DELIVERED') reachedDelivered = true;
-        } catch (stepErr) {
-          lastErr = stepErr;
+          currentOrder = await adminApi.getOrder(identifier);
+        } catch {}
+
+        if (currentOrder && isPersistedDelivered(currentOrder)) {
+          return currentOrder;
+        }
+
+        const currentStatus = String(currentOrder?.status || '').toUpperCase();
+        const startIdx = orderedPath.indexOf(currentStatus);
+        const remainingSteps =
+          startIdx >= 0 ? orderedPath.slice(startIdx + 1) : orderedPath;
+
+        let lastErr: any = directErr;
+        let reachedDelivered = false;
+
+        for (const step of remainingSteps) {
+          try {
+            await transitionTo(step, step === 'DELIVERED');
+            if (step === 'DELIVERED') {
+              reachedDelivered = true;
+              break;
+            }
+          } catch (stepErr: any) {
+            lastErr = stepErr;
+            // If SHIPPED -> DELIVERED is allowed directly without IN_TRANSIT, try DELIVERED right after SHIPPED
+            if (step === 'IN_TRANSIT') {
+              try {
+                await transitionTo('DELIVERED', true);
+                reachedDelivered = true;
+                break;
+              } catch (skipErr) {
+                lastErr = skipErr;
+              }
+            }
+          }
+        }
+
+        if (!reachedDelivered) {
+          // Verify whether backend actually reached DELIVERED despite an intermediate response
+          try {
+            const checkOrder = await adminApi.getOrder(identifier);
+            if (isPersistedDelivered(checkOrder)) {
+              return checkOrder;
+            }
+          } catch {}
+          throw lastErr;
         }
       }
-      if (!reachedDelivered) {
-        throw normalizeApiError(lastErr);
+
+      // 3. Authoritative post-write verification: re-fetch from backend to confirm DELIVERED persisted
+      const verifiedOrder = await adminApi.getOrder(identifier);
+      if (!isPersistedDelivered(verifiedOrder)) {
+        throw {
+          message: `Backend did not persist DELIVERED status for order ${identifier} (current status: ${verifiedOrder?.status || 'UNKNOWN'}).`,
+          status: 409,
+        };
       }
-      return await adminApi.getOrder(id);
+      return verifiedOrder;
+    };
+
+    let lastError: any = null;
+    for (const candidate of candidateIds) {
+      try {
+        return await tryTransitionIdentifier(candidate);
+      } catch (err: any) {
+        lastError = err;
+        const status = err?.response?.status ?? err?.status;
+        // Only try alternate identifier (reference_code vs UUID) on 404
+        if (status !== 404) {
+          throw normalizeApiError(err);
+        }
+      }
     }
+    throw normalizeApiError(lastError);
   },
 
   // ============================================================

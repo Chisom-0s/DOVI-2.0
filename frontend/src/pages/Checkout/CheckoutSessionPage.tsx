@@ -5,6 +5,10 @@ import { checkoutApi } from '@/api/checkout';
 import { paymentsApi } from '@/api/payments';
 import { getProductImageUrl, CLEAN_PRODUCT_PLACEHOLDER } from '@/utils/image';
 import { useCart } from '@/contexts/CartContext';
+import {
+  getSave2OwnDeliveryRecord,
+  saveSave2OwnDeliveryRecord,
+} from '@/utils/save2ownDeliveryCheckout';
 import type { CheckoutSession, PaymentAccount, PaymentSession } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 
@@ -274,6 +278,25 @@ export default function CheckoutSessionPage() {
       }
 
       // Confirm session if not already confirmed
+      const isSave2OwnDeliverySession = Boolean(
+        session.is_save2own_delivery_only || session.save2own_goal_id
+      );
+      if (isSave2OwnDeliverySession && session.save2own_goal_id) {
+        const existingRec = getSave2OwnDeliveryRecord(session.save2own_goal_id);
+        if (
+          existingRec &&
+          (existingRec.delivery_payment_status === 'PAID' ||
+            existingRec.delivery_payment_status === 'PENDING_VERIFICATION')
+        ) {
+          toast.error('Delivery fee payment has already been submitted for this Save2Own goal.');
+          setIsSubmitting(false);
+          if (existingRec.order_reference) {
+            navigate(`/dashboard/orders/${existingRec.order_reference}`);
+          }
+          return;
+        }
+      }
+
       let orderRef = session.order_reference;
       if (!orderRef) {
         const confirmResult = await checkoutApi.confirmSession(session.id, {
@@ -301,20 +324,44 @@ export default function CheckoutSessionPage() {
         return;
       }
 
-      // Submit payment evidence (linking to payment_session_id and preserving authoritative delivery fee)
+      // Submit payment evidence (for Save2Own delivery-only, amount is strictly the delivery fee)
+      const effectivePayableAmount = isSave2OwnDeliverySession ? session.delivery_fee : session.total;
+      const effectiveSubtotal = isSave2OwnDeliverySession ? '0' : session.subtotal;
+      const effectiveNotes = isSave2OwnDeliverySession
+        ? `[SAVE2OWN DELIVERY FEE ONLY | Goal: ${session.save2own_goal_reference || session.save2own_goal_id}]${notes.trim() ? ` ${notes.trim()}` : ''}`
+        : notes.trim();
+
       await paymentsApi.submitPaymentEvidence({
         order_reference: orderRef,
         sender_bank: effectiveBank,
         sender_account_name: senderAccountName.trim(),
         transaction_reference: transactionRef.trim() || orderRef,
-        amount: session.total,
-        subtotal: session.subtotal,
+        amount: effectivePayableAmount,
+        subtotal: effectiveSubtotal,
         delivery_fee: session.delivery_fee,
         currency: 'NGN',
         payment_proof_url: uploadedProofUrl,
         payment_session_id: paymentSession?.id,
-        notes: notes.trim(),
+        notes: effectiveNotes,
       });
+
+      if (isSave2OwnDeliverySession && session.save2own_goal_id) {
+        saveSave2OwnDeliveryRecord({
+          goal_id: session.save2own_goal_id,
+          goal_reference: session.save2own_goal_reference,
+          checkout_session_id: session.id,
+          order_reference: orderRef,
+          product_price_paid: Number(
+            session.save2own_paid_product_amount || session.delivery_calculation?.product_subtotal || 0
+          ),
+          delivery_fee: Number(session.delivery_fee) || 0,
+          delivery_payment_status: 'PENDING_VERIFICATION',
+          delivery_address_summary: session.delivery_address
+            ? `${session.delivery_address.address_line_1}, ${session.delivery_address.city}, ${session.delivery_address.state}`
+            : undefined,
+          updated_at: new Date().toISOString(),
+        });
+      }
 
       if (paymentSession) {
         setPaymentSession({
@@ -324,19 +371,38 @@ export default function CheckoutSessionPage() {
         });
       }
 
-      // Remove purchased items only from shopping cart
-      try {
-        const purchasedItems = (session?.cart_snapshot?.items || (session as any)?.items || []);
-        const purchasedIds = purchasedItems.map((i: any) => i.id || i.product_id || (typeof i.product === 'object' ? i.product?.id : i.product)).filter(Boolean);
-        if (purchasedIds.length > 0) {
-          removePurchasedItems(purchasedIds);
-        }
-      } catch {}
+      // Remove purchased items only from shopping cart (skip for Save2Own delivery-only checkout)
+      if (!isSave2OwnDeliverySession) {
+        try {
+          const purchasedItems = (session?.cart_snapshot?.items || (session as any)?.items || []);
+          const purchasedIds = purchasedItems.map((i: any) => i.id || i.product_id || (typeof i.product === 'object' ? i.product?.id : i.product)).filter(Boolean);
+          if (purchasedIds.length > 0) {
+            removePurchasedItems(purchasedIds);
+          }
+        } catch {}
+      }
 
       setSubmittedOrderRef(orderRef);
       setIsSubmittedSuccess(true);
-      toast.success('Payment evidence submitted for verification!');
+      toast.success(
+        isSave2OwnDeliverySession
+          ? 'Delivery fee payment evidence submitted for verification!'
+          : 'Payment evidence submitted for verification!'
+      );
     } catch (err: any) {
+      if ((session.is_save2own_delivery_only || session.save2own_goal_id) && session.save2own_goal_id) {
+        saveSave2OwnDeliveryRecord({
+          goal_id: session.save2own_goal_id,
+          goal_reference: session.save2own_goal_reference,
+          checkout_session_id: session.id,
+          product_price_paid: Number(
+            session.save2own_paid_product_amount || session.delivery_calculation?.product_subtotal || 0
+          ),
+          delivery_fee: Number(session.delivery_fee) || 0,
+          delivery_payment_status: 'FAILED',
+          updated_at: new Date().toISOString(),
+        });
+      }
       toast.error(err.message || 'Failed to submit payment evidence. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -400,16 +466,28 @@ export default function CheckoutSessionPage() {
           </div>
 
           <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#064e3b', marginBottom: '8px' }}>
-            Payment Evidence Received
+            {session?.is_save2own_delivery_only || session?.save2own_goal_id
+              ? 'Delivery Fee Payment Evidence Received'
+              : 'Payment Evidence Received'}
           </h2>
           <p style={{ color: '#047857', fontSize: '15px', fontWeight: 600, marginBottom: '16px' }}>
             Status: <span style={{ backgroundColor: '#fef3c7', color: '#92400e', padding: '3px 10px', borderRadius: '999px', fontSize: '13px' }}>PENDING VERIFICATION</span>
           </p>
 
           <p style={{ color: '#4b5563', fontSize: '14px', lineHeight: 1.6, maxWidth: '520px', margin: '0 auto 24px auto' }}>
-            Thank you! Your payment receipt and transfer details for order{' '}
-            <strong>{submittedOrderRef}</strong> have been recorded.
-            Our finance team will verify the payment against our bank records. Your order status will automatically update once verified.
+            {session?.is_save2own_delivery_only || session?.save2own_goal_id ? (
+              <>
+                Thank you! Your <strong>delivery fee payment receipt</strong> for Save2Own order{' '}
+                <strong>{submittedOrderRef}</strong> has been recorded (your product was already paid through Save2Own).
+                Our finance team will verify your delivery fee transfer before dispatching your order.
+              </>
+            ) : (
+              <>
+                Thank you! Your payment receipt and transfer details for order{' '}
+                <strong>{submittedOrderRef}</strong> have been recorded.
+                Our finance team will verify the payment against our bank records. Your order status will automatically update once verified.
+              </>
+            )}
           </p>
 
           <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -469,10 +547,33 @@ export default function CheckoutSessionPage() {
 
   const deliveryCalc = session.delivery_calculation;
   const shipmentCount = session.shipment_count ?? deliveryCalc?.shipment_count ?? 1;
+  const isSave2OwnDelivery = Boolean(session.is_save2own_delivery_only || session.save2own_goal_id);
+  const save2ownProductPaid =
+    session.save2own_paid_product_amount || String(deliveryCalc?.product_subtotal || 0);
 
   return (
     <div className="container" style={pageStyles}>
-      <h1 style={pageTitleStyles}>Review Order & Complete Bank Transfer</h1>
+      <h1 style={pageTitleStyles}>
+        {isSave2OwnDelivery
+          ? 'Save2Own Delivery Fee Payment'
+          : 'Review Order & Complete Bank Transfer'}
+      </h1>
+
+      {isSave2OwnDelivery && (
+        <div
+          style={{
+            backgroundColor: '#f0fdf4',
+            border: '1.5px solid #86efac',
+            borderRadius: '12px',
+            padding: '14px 18px',
+            color: '#14532d',
+            fontSize: '13px',
+            lineHeight: 1.5,
+          }}
+        >
+          <strong>🎯 Save2Own Delivery-Only Checkout:</strong> Your product ({formatCurrency(save2ownProductPaid)}) is already fully funded through Save2Own. Remaining product balance is <strong>₦0</strong>. Please transfer <strong>ONLY the delivery fee ({formatCurrency(session.delivery_fee)})</strong> below.
+        </div>
+      )}
 
       {/* Strict 60-Minute Live Payment Session Countdown Banner */}
       <div
@@ -1058,47 +1159,93 @@ export default function CheckoutSessionPage() {
 
         {/* Summary Sidebar */}
         <div style={summaryCardStyles}>
-          <h3 style={summaryTitleStyles}>Payment Summary</h3>
+          <h3 style={summaryTitleStyles}>
+            {isSave2OwnDelivery ? 'Save2Own Delivery-Only Summary' : 'Payment Summary'}
+          </h3>
 
-          <div style={summaryRowStyles}>
-            <span>Product Subtotal</span>
-            <span style={summaryValStyles}>{formatCurrency(session.subtotal)}</span>
-          </div>
+          {isSave2OwnDelivery ? (
+            <>
+              <div style={summaryRowStyles}>
+                <span>Product Price</span>
+                <span style={{ ...summaryValStyles, color: '#15803d' }}>
+                  {formatCurrency(save2ownProductPaid)}
+                </span>
+              </div>
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: '#15803d',
+                  fontWeight: 700,
+                  backgroundColor: '#ecfdf5',
+                  padding: '4px 8px',
+                  borderRadius: '6px',
+                  marginTop: '-4px',
+                }}
+              >
+                ✓ Already paid through Save2Own (Fully funded)
+              </div>
+              <div style={summaryRowStyles}>
+                <span>Remaining Product Balance</span>
+                <span style={summaryValStyles}>₦0</span>
+              </div>
+              <div style={summaryRowStyles}>
+                <span>Delivery Fee</span>
+                <span style={summaryValStyles}>{formatCurrency(session.delivery_fee)}</span>
+              </div>
+              <hr style={dividerStyles} />
+              <div style={{ ...summaryRowStyles, fontWeight: 'var(--font-bold)' }}>
+                <span>Total Payable Now</span>
+                <span style={{ ...summaryValStyles, color: 'var(--color-primary)', fontSize: 'var(--text-lg)' }}>
+                  {formatCurrency(session.delivery_fee)}
+                </span>
+              </div>
+              <div style={{ fontSize: '11px', color: '#475569' }}>
+                Delivery fee only — product already paid via Save2Own.
+              </div>
+            </>
+          ) : (
+            <>
+              <div style={summaryRowStyles}>
+                <span>Product Subtotal</span>
+                <span style={summaryValStyles}>{formatCurrency(session.subtotal)}</span>
+              </div>
 
-          <div style={summaryRowStyles}>
-            <span>Shipments</span>
-            <span style={summaryValStyles}>
-              {shipmentCount} {shipmentCount === 1 ? 'Consolidated Shipment' : 'Shipments'}
-            </span>
-          </div>
+              <div style={summaryRowStyles}>
+                <span>Shipments</span>
+                <span style={summaryValStyles}>
+                  {shipmentCount} {shipmentCount === 1 ? 'Consolidated Shipment' : 'Shipments'}
+                </span>
+              </div>
 
-          {deliveryCalc && deliveryCalc.shipment_count > 1 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-              {deliveryCalc.shipment_groups.map((g) => (
-                <div
-                  key={g.group_index}
-                  style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--color-text-muted)' }}
-                >
-                  <span>Shipment #{g.group_index} Fee:</span>
-                  <span>{formatCurrency(g.delivery_fee)}</span>
+              {deliveryCalc && deliveryCalc.shipment_count > 1 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+                  {deliveryCalc.shipment_groups.map((g) => (
+                    <div
+                      key={g.group_index}
+                      style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--color-text-muted)' }}
+                    >
+                      <span>Shipment #{g.group_index} Fee:</span>
+                      <span>{formatCurrency(g.delivery_fee)}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+
+              <div style={summaryRowStyles}>
+                <span>Total Delivery Fee</span>
+                <span style={summaryValStyles}>{formatCurrency(session.delivery_fee)}</span>
+              </div>
+
+              <hr style={dividerStyles} />
+
+              <div style={{ ...summaryRowStyles, fontWeight: 'var(--font-bold)' }}>
+                <span>Total Payable</span>
+                <span style={{ ...summaryValStyles, color: 'var(--color-primary)', fontSize: 'var(--text-lg)' }}>
+                  {formatCurrency(session.total)}
+                </span>
+              </div>
+            </>
           )}
-
-          <div style={summaryRowStyles}>
-            <span>Total Delivery Fee</span>
-            <span style={summaryValStyles}>{formatCurrency(session.delivery_fee)}</span>
-          </div>
-
-          <hr style={dividerStyles} />
-
-          <div style={{ ...summaryRowStyles, fontWeight: 'var(--font-bold)' }}>
-            <span>Total Payable</span>
-            <span style={{ ...summaryValStyles, color: 'var(--color-primary)', fontSize: 'var(--text-lg)' }}>
-              {formatCurrency(session.total)}
-            </span>
-          </div>
 
           <p style={expiryStyles}>
             Session expires: {new Date(session.expires_at).toLocaleTimeString()}
@@ -1152,7 +1299,14 @@ export default function CheckoutSessionPage() {
               : 'Submit Payment Evidence'}
           </button>
 
-          <Link to="/checkout" style={backLinkStyles}>
+          <Link
+            to={
+              isSave2OwnDelivery && session.save2own_goal_id
+                ? `/checkout?save2ownGoalId=${encodeURIComponent(session.save2own_goal_id)}`
+                : '/checkout'
+            }
+            style={backLinkStyles}
+          >
             ← Change Destination / Address
           </Link>
         </div>

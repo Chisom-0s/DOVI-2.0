@@ -10,6 +10,8 @@ export default function NotificationsPage() {
   const [data, setData] = useState<PaginatedResponse<Notification> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchNotifications = useCallback(async () => {
     setIsLoading(true);
@@ -44,19 +46,25 @@ export default function NotificationsPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (deletingId) return;
+    setDeletingId(id);
     try {
       await notificationsApi.delete(id);
-      setData(prev => {
+      // Only remove the specific notification AFTER authoritative confirmation succeeds
+      setData((prev) => {
         if (!prev) return null;
         return {
           ...prev,
-          results: prev.results.filter(n => n.id !== id),
+          results: prev.results.filter((n) => n.id !== id),
           count: Math.max(0, prev.count - 1),
         };
       });
+      setConfirmDeleteId((current) => (current === id ? null : current));
       toast.success('Notification deleted.');
-    } catch {
-      toast.error('Failed to delete notification.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete notification. Please try again.');
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -250,22 +258,80 @@ export default function NotificationsPage() {
                   <div style={actionsColStyles}>
                     {notif.action_url && (
                       <button
-                        onClick={() => handleActionClick(notif)}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleActionClick(notif);
+                        }}
+                        disabled={deletingId === notif.id}
                         style={actionBtnStyles}
                       >
                         {getNotifButtonLabel(notif.type)}
                       </button>
                     )}
-                    
+
                     {!notif.is_read && (
-                      <button onClick={() => handleMarkRead(notif.id)} style={markReadBtnStyles}>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMarkRead(notif.id);
+                        }}
+                        disabled={deletingId === notif.id}
+                        style={markReadBtnStyles}
+                      >
                         Mark read
                       </button>
                     )}
 
-                    <button onClick={() => handleDelete(notif.id)} style={deleteBtnStyles}>
-                      Delete
-                    </button>
+                    {confirmDeleteId === notif.id ? (
+                      <div style={confirmDeleteRowStyles}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDelete(notif.id);
+                          }}
+                          disabled={deletingId === notif.id}
+                          aria-label={`Confirm delete notification: ${notif.title}`}
+                          style={{
+                            ...confirmDeleteBtnStyles,
+                            opacity: deletingId === notif.id ? 0.6 : 1,
+                            cursor: deletingId === notif.id ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {deletingId === notif.id ? 'Deleting...' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(null);
+                          }}
+                          disabled={deletingId === notif.id}
+                          style={cancelDeleteBtnStyles}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteId(notif.id);
+                        }}
+                        disabled={deletingId !== null}
+                        aria-label={`Delete notification: ${notif.title}`}
+                        style={{
+                          ...deleteBtnStyles,
+                          opacity: deletingId !== null ? 0.5 : 1,
+                          cursor: deletingId !== null ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -484,9 +550,45 @@ const emptyStyles: React.CSSProperties = {
 const deleteBtnStyles: React.CSSProperties = {
   fontSize: 'var(--text-xs)',
   fontWeight: '600',
-  color: 'var(--color-danger)',
-  background: 'none',
-  border: 'none',
+  color: 'var(--color-danger, #dc2626)',
+  background: 'rgba(220, 38, 38, 0.06)',
+  border: '1px solid rgba(220, 38, 38, 0.25)',
+  borderRadius: '6px',
   cursor: 'pointer',
-  padding: 'var(--space-1) var(--space-3)',
+  padding: '6px 12px',
+  minHeight: '34px',
+  whiteSpace: 'nowrap',
+};
+
+const confirmDeleteRowStyles: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '6px',
+  flexWrap: 'wrap',
+  justifyContent: 'flex-end',
+};
+
+const confirmDeleteBtnStyles: React.CSSProperties = {
+  fontSize: '11px',
+  fontWeight: 700,
+  color: '#ffffff',
+  backgroundColor: '#dc2626',
+  border: '1px solid #b91c1c',
+  borderRadius: '6px',
+  padding: '6px 10px',
+  minHeight: '34px',
+  whiteSpace: 'nowrap',
+};
+
+const cancelDeleteBtnStyles: React.CSSProperties = {
+  fontSize: '11px',
+  fontWeight: 600,
+  color: '#475569',
+  backgroundColor: '#f8fafc',
+  border: '1px solid #cbd5e1',
+  borderRadius: '6px',
+  padding: '6px 10px',
+  minHeight: '34px',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
 };

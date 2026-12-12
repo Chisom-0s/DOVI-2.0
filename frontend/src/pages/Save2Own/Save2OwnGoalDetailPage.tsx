@@ -3,7 +3,12 @@ import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import toast from 'react-hot-toast';
 import { save2ownApi } from '@/api/save2own';
 import { productsApi } from '@/api/products';
+import { getLocalOrdersMap } from '@/api/checkout';
 import { getProductImageUrl, getProductFallbackImage } from '@/utils/image';
+import {
+  evaluateSave2OwnDeliveryGuard,
+  getSave2OwnDeliveryRecord,
+} from '@/utils/save2ownDeliveryCheckout';
 import type { Save2OwnGoal, PaymentAccount, Product, ProductVariant, APIError } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
 import VariantSelector from '@/components/product/VariantSelector';
@@ -214,22 +219,30 @@ export default function Save2OwnGoalDetailPage() {
     }
   };
 
-  const handleCheckout = async () => {
-    if (!id) return;
-    setIsActionPending(true);
-    try {
-      const result = await save2ownApi.checkout(id);
-      toast.success('Save2Own goal checked out successfully!');
-      if (result?.order_reference) {
-        navigate(`/orders/${result.order_reference}`);
-      } else {
-        navigate('/dashboard/orders');
+  const getDeliveryGuard = () => {
+    if (!goal) return null;
+    const record = getSave2OwnDeliveryRecord(goal.id);
+    const localOrders = getLocalOrdersMap();
+    const matchingOrder =
+      (record?.order_reference && localOrders[record.order_reference]) ||
+      ((goal as any).order_reference && localOrders[(goal as any).order_reference]) ||
+      Object.values(localOrders).find((o) => o.save2own_goal_id === goal.id) ||
+      null;
+    return evaluateSave2OwnDeliveryGuard(goal, record, matchingOrder);
+  };
+
+  const handleCheckout = () => {
+    if (!id || !goal) return;
+    const guard = getDeliveryGuard();
+    if (guard && !guard.canProceedToDeliveryCheckout) {
+      toast(guard.message, { icon: 'ℹ️' });
+      if (guard.orderReference) {
+        navigate(`/dashboard/orders/${guard.orderReference}`);
       }
-    } catch (err: any) {
-      toast.error(err.message || 'Checkout failed. Please try again.');
-    } finally {
-      setIsActionPending(false);
+      return;
     }
+    // Redirect to delivery-only checkout (address + delivery fee ONLY — product already paid via Save2Own)
+    navigate(`/checkout?save2ownGoalId=${encodeURIComponent(goal.id)}`);
   };
 
   const handleAcknowledgePrice = async () => {
@@ -641,16 +654,79 @@ export default function Save2OwnGoalDetailPage() {
                 </>
               )}
 
-              {goal.status === 'COMPLETED' && (
-                <button type="button" onClick={handleCheckout} disabled={isActionPending} style={checkoutActionBtnStyles}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '6px', display: 'inline-block', verticalAlign: 'middle' }}>
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <circle cx="12" cy="12" r="6"></circle>
-                    <circle cx="12" cy="12" r="2"></circle>
-                  </svg>
-                  <span>Complete Checkout &amp; Order</span>
-                </button>
-              )}
+              {(goal.status === 'COMPLETED' || String(goal.status).toUpperCase() === 'CHECKED_OUT') && (() => {
+                const guard = getDeliveryGuard();
+                if (guard?.reason === 'DELIVERY_ALREADY_PAID') {
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '999px',
+                          backgroundColor: '#ecfdf5',
+                          border: '1px solid #a7f3d0',
+                          color: '#065f46',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ✓ Delivery Paid &amp; Order Confirmed
+                      </span>
+                      <Link
+                        to={guard.orderReference ? `/dashboard/orders/${guard.orderReference}` : '/dashboard/orders'}
+                        style={{ ...checkoutActionBtnStyles, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                      >
+                        Track Order &amp; Delivery →
+                      </Link>
+                    </div>
+                  );
+                }
+                if (guard?.reason === 'DELIVERY_PAYMENT_PENDING_VERIFICATION') {
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '999px',
+                          backgroundColor: '#fffbeb',
+                          border: '1px solid #fde68a',
+                          color: '#92400e',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ⏳ Delivery Fee Payment Pending Verification
+                      </span>
+                      <Link
+                        to={guard.orderReference ? `/dashboard/orders/${guard.orderReference}` : '/dashboard/orders'}
+                        style={{ ...secondaryActionBtnStyles, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
+                      >
+                        View Order Status →
+                      </Link>
+                    </div>
+                  );
+                }
+                return (
+                  <button
+                    type="button"
+                    onClick={handleCheckout}
+                    disabled={isActionPending}
+                    style={checkoutActionBtnStyles}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: '6px', display: 'inline-block', verticalAlign: 'middle' }}>
+                      <rect x="1" y="3" width="15" height="13"></rect>
+                      <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+                      <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                      <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                    </svg>
+                    <span>
+                      {guard?.reason === 'RETRY_AFTER_FAILURE'
+                        ? 'Retry Delivery Fee Checkout'
+                        : 'Complete Checkout (Delivery Only)'}
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { adminApi } from '@/api/admin';
 import { adminCache } from '@/services/adminCache';
@@ -20,6 +20,7 @@ import {
 } from '@/services/deliveryPricingService';
 import {
   getSimplifiedOrderStatus,
+  isSave2OwnFundedOrder,
   resolveAuthoritativeOrderPricing,
   alignShipmentsWithAuthoritativeOrder,
 } from '@/utils/orderPricingAndStatus';
@@ -43,6 +44,9 @@ export default function OrdersPage() {
   const [orderShipments, setOrderShipments] = useState<OrderShipment[]>([]);
   const [isDetailLoading, setIsDetailLoading] = useState(false);
   const [isActionPending, setIsActionPending] = useState(false);
+  const [isDelivering, setIsDelivering] = useState(false);
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
+  const deliverLockRef = useRef(false);
 
   // Payment verification modal & receipt zoom preview state
   const [zoomedReceiptUrl, setZoomedReceiptUrl] = useState<string | null>(null);
@@ -408,6 +412,7 @@ export default function OrdersPage() {
         (reconciledOrder as any)?.admin_notes ||
         ''
       );
+      setConfirmingDelivery(false);
       setSelectedOrder(reconciledOrder);
     } catch {
       toast.error('Failed to load order details.');
@@ -502,37 +507,39 @@ export default function OrdersPage() {
   };
 
   const handleMarkAsDelivered = async () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || deliverLockRef.current || isActionPending || isDelivering) return;
     const statusInfo = getSimplifiedOrderStatus(
       selectedOrder.status,
       (selectedOrder as any).payment_status
     );
     if (statusInfo.isCancelled) {
       toast.error('Cancelled orders cannot be marked as Delivered.');
+      setConfirmingDelivery(false);
       return;
     }
     if (!statusInfo.isPaid) {
       toast.error('Payment must be approved before marking this order as Delivered.');
+      setConfirmingDelivery(false);
       return;
     }
     if (statusInfo.isDelivered) {
       toast('This order is already marked as Delivered.');
+      setConfirmingDelivery(false);
       return;
     }
 
     const ref = (selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id;
-    if (
-      !window.confirm(
-        `Mark Order #${ref} as Delivered? The customer will immediately see Delivered on their order page.`
-      )
-    ) {
-      return;
-    }
+    const orderId = selectedOrder.id || ref;
 
+    deliverLockRef.current = true;
+    setIsDelivering(true);
     setIsActionPending(true);
     try {
-      const orderId = selectedOrder.id || ref;
-      await adminApi.markOrderDelivered(orderId, fulfillmentNotes);
+      const persistedOrder = await adminApi.markOrderDelivered(
+        String(orderId),
+        fulfillmentNotes,
+        String(ref)
+      );
 
       const nowIso = new Date().toISOString();
       const deliveredShipments: OrderShipment[] = orderShipments.map((s) => ({
@@ -547,27 +554,38 @@ export default function OrdersPage() {
         hydrateDraftsForShipments(deliveredShipments);
       }
 
-      setSelectedOrder((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: 'DELIVERED' as any,
-              fulfillment_notes: fulfillmentNotes,
-              shipments: deliveredShipments,
-            }
-          : prev
+      const mergedDelivered = {
+        ...selectedOrder,
+        ...persistedOrder,
+        status: (persistedOrder?.status || 'DELIVERED') as any,
+        payment_status: (persistedOrder as any)?.payment_status || (selectedOrder as any).payment_status || 'PAID',
+        fulfillment_notes: fulfillmentNotes,
+        shipments: deliveredShipments,
+      };
+      const { reconciledOrder, alignedShipments } = reconcileOrderAndShipments(
+        mergedDelivered,
+        deliveredShipments.length > 0 ? deliveredShipments : ensureOrderShipmentsInitialized(mergedDelivered),
+        (mergedDelivered as any).payment_evidence
       );
+      setOrderShipments(alignedShipments);
+      hydrateDraftsForShipments(alignedShipments);
+      setSelectedOrder(reconciledOrder);
+      setConfirmingDelivery(false);
       setOrders((prev) =>
         prev.map((o) =>
           o.id === selectedOrder.id || o.reference === selectedOrder.reference
-            ? { ...o, status: 'DELIVERED' as any }
+            ? { ...o, status: (persistedOrder?.status || 'DELIVERED') as any }
             : o
         )
       );
+      adminCache.invalidate('orders:');
+      await fetchOrders(false);
       toast.success(`Order #${ref} marked as Delivered!`);
     } catch (err: any) {
-      toast.error(err.message || 'Failed to mark order as Delivered.');
+      toast.error(err?.message || 'Failed to mark order as Delivered. Please try again.');
     } finally {
+      deliverLockRef.current = false;
+      setIsDelivering(false);
       setIsActionPending(false);
     }
   };
@@ -778,6 +796,24 @@ export default function OrdersPage() {
                         <div style={{ fontSize: '11px', color: '#6b7280', fontWeight: 400 }}>
                           {o.created_at ? new Date(o.created_at).toLocaleDateString() : 'N/A'}
                         </div>
+                        {isSave2OwnFundedOrder(o) && (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              marginTop: '4px',
+                              marginRight: '4px',
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: '#f3e8ff',
+                              color: '#6b21a8',
+                              border: '1px solid #d8b4fe',
+                            }}
+                          >
+                            🎯 Save2Own Funded
+                          </span>
+                        )}
                         {o.requires_manual_quote && (
                           <span
                             style={{
@@ -919,6 +955,22 @@ export default function OrdersPage() {
                   <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
                     Order #{(selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id}
                   </h3>
+                  {isSave2OwnFundedOrder(selectedOrder) && (
+                    <span
+                      style={{
+                        backgroundColor: '#f3e8ff',
+                        color: '#6b21a8',
+                        border: '1px solid #d8b4fe',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      🎯 Save2Own Funded (Delivery-Only)
+                    </span>
+                  )}
                   {(() => {
                     const headerStatus = getSimplifiedOrderStatus(
                       selectedOrder.status,
@@ -953,7 +1005,10 @@ export default function OrdersPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedOrder(null)}
+                onClick={() => {
+                  setConfirmingDelivery(false);
+                  setSelectedOrder(null);
+                }}
                 style={closeBtnStyles}
               >
                 &times;
@@ -971,6 +1026,10 @@ export default function OrdersPage() {
               const declaredAmount = payment?.amount || (selectedOrder as any).payment_amount;
               const receiptProofUrl = payment?.payment_proof_url || (selectedOrder as any).payment_proof_url;
               const orderTotal = (selectedOrder as any).total_amount || selectedOrder.total || '0';
+              const isSave2OwnOrder = isSave2OwnFundedOrder(selectedOrder, payment);
+              const expectedCheckoutPayable = isSave2OwnOrder
+                ? selectedOrder.delivery_fee || orderTotal
+                : orderTotal;
               const pStatus = ((selectedOrder as any).payment_status || payment?.status || 'PENDING_PAYMENT').toUpperCase();
               const isPaid = pStatus === 'PAID' || pStatus === 'VERIFIED';
               const isRejected = pStatus === 'REJECTED';
@@ -1012,6 +1071,23 @@ export default function OrdersPage() {
                     </span>
                   </div>
 
+                  {isSave2OwnOrder && (
+                    <div
+                      style={{
+                        backgroundColor: '#faf5ff',
+                        border: '1px solid #d8b4fe',
+                        borderRadius: '8px',
+                        padding: '10px 14px',
+                        marginBottom: '12px',
+                        fontSize: '12px',
+                        color: '#581c87',
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      <strong>🎯 Save2Own Funded Order:</strong> Product value ({formatCurrency(selectedOrder.subtotal)}) was already paid in full via Save2Own savings. Customer checkout payment covers <strong>Delivery Fee Only ({formatCurrency(selectedOrder.delivery_fee)})</strong>.
+                    </div>
+                  )}
+
                   {/* Payment Details Grid */}
                   <div
                     style={{
@@ -1027,15 +1103,19 @@ export default function OrdersPage() {
                     }}
                   >
                     <div>
-                      <div style={{ color: '#64748b', marginBottom: '2px' }}>Total Order Amount</div>
+                      <div style={{ color: '#64748b', marginBottom: '2px' }}>
+                        {isSave2OwnOrder ? 'Checkout Payable (Delivery Fee Only)' : 'Total Order Amount'}
+                      </div>
                       <strong style={{ fontSize: '15px', color: 'var(--color-primary)' }}>
-                        {formatCurrency(orderTotal)}
+                        {formatCurrency(expectedCheckoutPayable)}
                       </strong>
                     </div>
                     <div>
-                      <div style={{ color: '#64748b', marginBottom: '2px' }}>Product Subtotal</div>
-                      <strong style={{ fontSize: '13px', color: '#1e293b' }}>
-                        {formatCurrency(selectedOrder.subtotal)}
+                      <div style={{ color: '#64748b', marginBottom: '2px' }}>
+                        {isSave2OwnOrder ? 'Product Value (Paid via Save2Own)' : 'Product Subtotal'}
+                      </div>
+                      <strong style={{ fontSize: '13px', color: isSave2OwnOrder ? '#15803d' : '#1e293b' }}>
+                        {formatCurrency(selectedOrder.subtotal)}{isSave2OwnOrder ? ' ✓' : ''}
                       </strong>
                     </div>
                     <div>
@@ -1058,7 +1138,7 @@ export default function OrdersPage() {
                         style={{
                           fontSize: '13px',
                           color:
-                            payment?.amount && Number(payment.amount) >= Number(orderTotal)
+                            payment?.amount && Number(payment.amount) >= Number(expectedCheckoutPayable)
                               ? '#16a34a'
                               : payment?.amount
                               ? '#d97706'
@@ -1424,12 +1504,12 @@ export default function OrdersPage() {
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                      gap: '14px',
-                      alignItems: 'end',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
+                      gap: '16px',
+                      alignItems: 'start',
                     }}
                   >
-                    <div>
+                    <div style={{ minWidth: 0, position: 'relative', zIndex: 2 }}>
                       <label style={modalLabelStyles}>Order Action</label>
                       {statusInfo.isCancelled ? (
                         <div style={{ fontSize: '12px', color: '#991b1b', fontWeight: 600, padding: '8px 0' }}>
@@ -1438,32 +1518,42 @@ export default function OrdersPage() {
                       ) : statusInfo.isDelivered ? (
                         <div
                           style={{
-                            padding: '9px 14px',
+                            padding: '12px 14px',
                             backgroundColor: '#ecfdf5',
                             border: '1px solid #a7f3d0',
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             color: '#065f46',
-                            fontSize: '12px',
+                            fontSize: '13px',
                             fontWeight: 700,
                           }}
                         >
                           ✓ Order Completed — Marked as Delivered
                         </div>
                       ) : !statusInfo.isPaid ? (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '8px' }}>
                           <button
                             type="button"
                             disabled={isActionPending}
                             onClick={handleApproveOrderPayment}
                             style={{
-                              padding: '9px 18px',
+                              width: '100%',
+                              maxWidth: '280px',
+                              minHeight: '44px',
+                              padding: '11px 20px',
                               backgroundColor: '#16a34a',
                               color: '#ffffff',
                               border: 'none',
-                              borderRadius: '6px',
-                              fontSize: '13px',
+                              borderRadius: '8px',
+                              fontSize: '14px',
                               fontWeight: 700,
-                              cursor: 'pointer',
+                              cursor: isActionPending ? 'not-allowed' : 'pointer',
+                              opacity: isActionPending ? 0.65 : 1,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '8px',
+                              touchAction: 'manipulation',
+                              boxSizing: 'border-box',
                             }}
                           >
                             {isActionPending ? 'Processing...' : '✓ Approve Payment'}
@@ -1472,51 +1562,136 @@ export default function OrdersPage() {
                             Approve payment first before marking delivered.
                           </span>
                         </div>
+                      ) : confirmingDelivery ? (
+                        <div
+                          style={{
+                            padding: '12px',
+                            backgroundColor: '#f0fdf4',
+                            border: '1.5px solid #86efac',
+                            borderRadius: '8px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '10px',
+                          }}
+                        >
+                          <div style={{ fontSize: '12px', color: '#14532d', fontWeight: 600, lineHeight: 1.4 }}>
+                            Confirm physical delivery of Order #{(selectedOrder as any).reference_code || selectedOrder.reference || selectedOrder.id}? The customer will immediately see <strong>Delivered</strong>.
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={isDelivering || isActionPending}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleMarkAsDelivered();
+                              }}
+                              style={{
+                                flex: '1 1 140px',
+                                minHeight: '44px',
+                                padding: '10px 16px',
+                                backgroundColor: '#15803d',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                fontSize: '13px',
+                                fontWeight: 700,
+                                cursor: isDelivering || isActionPending ? 'not-allowed' : 'pointer',
+                                opacity: isDelivering || isActionPending ? 0.7 : 1,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '6px',
+                                touchAction: 'manipulation',
+                              }}
+                            >
+                              {isDelivering ? 'Marking Delivered...' : '✓ Confirm Delivered'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isDelivering || isActionPending}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmingDelivery(false);
+                              }}
+                              style={{
+                                flex: '0 1 auto',
+                                minHeight: '44px',
+                                padding: '10px 16px',
+                                backgroundColor: '#ffffff',
+                                color: '#334155',
+                                border: '1px solid #cbd5e1',
+                                borderRadius: '8px',
+                                fontSize: '13px',
+                                fontWeight: 600,
+                                cursor: isDelivering || isActionPending ? 'not-allowed' : 'pointer',
+                                touchAction: 'manipulation',
+                              }}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
                       ) : (
                         <button
                           type="button"
-                          disabled={isActionPending}
-                          onClick={handleMarkAsDelivered}
+                          disabled={isDelivering || isActionPending}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmingDelivery(true);
+                          }}
                           style={{
-                            padding: '9px 20px',
+                            width: '100%',
+                            maxWidth: '280px',
+                            minHeight: '44px',
+                            padding: '11px 20px',
                             backgroundColor: '#16a34a',
                             color: '#ffffff',
                             border: 'none',
-                            borderRadius: '6px',
-                            fontSize: '13px',
+                            borderRadius: '8px',
+                            fontSize: '14px',
                             fontWeight: 700,
-                            cursor: 'pointer',
+                            cursor: isDelivering || isActionPending ? 'not-allowed' : 'pointer',
+                            opacity: isDelivering || isActionPending ? 0.65 : 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '8px',
+                            touchAction: 'manipulation',
+                            boxShadow: '0 2px 6px rgba(22, 163, 74, 0.25)',
+                            boxSizing: 'border-box',
                           }}
                         >
-                          {isActionPending ? 'Updating...' : '✓ Mark as Delivered'}
+                          {isDelivering ? 'Updating...' : '✓ Mark as Delivered'}
                         </button>
                       )}
                     </div>
 
-                    <div>
+                    <div style={{ minWidth: 0 }}>
                       <label style={modalLabelStyles}>Internal Order Notes</label>
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         <input
                           type="text"
                           placeholder="e.g. Direct driver assigned, delivered to recipient"
                           value={fulfillmentNotes}
                           onChange={(e) => setFulfillmentNotes(e.target.value)}
-                          style={{ ...searchInputStyles, flex: 1 }}
+                          style={{ ...searchInputStyles, flex: '1 1 180px', minWidth: 0, minHeight: '44px', boxSizing: 'border-box' }}
                         />
                         <button
                           type="button"
                           disabled={isActionPending}
                           onClick={handleSaveFulfillmentNotes}
                           style={{
-                            padding: '8px 14px',
+                            minHeight: '44px',
+                            padding: '10px 16px',
                             backgroundColor: '#1e293b',
                             color: '#ffffff',
                             border: 'none',
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             fontSize: '12px',
                             fontWeight: 600,
-                            cursor: 'pointer',
+                            cursor: isActionPending ? 'not-allowed' : 'pointer',
                             whiteSpace: 'nowrap',
+                            touchAction: 'manipulation',
                           }}
                         >
                           Save Notes
@@ -2370,16 +2545,18 @@ const modalBackdropStyles: React.CSSProperties = {
   alignItems: 'center',
   justifyContent: 'center',
   zIndex: 999,
-  padding: '16px',
+  padding: 'clamp(8px, 2vw, 16px)',
+  boxSizing: 'border-box',
 };
 
 const modalContentStyles: React.CSSProperties = {
   backgroundColor: '#ffffff',
   borderRadius: '12px',
-  padding: '24px',
+  padding: 'clamp(14px, 3vw, 24px)',
   maxWidth: '480px',
   width: '100%',
   boxShadow: '0 20px 40px rgba(0,0,0,0.15)',
+  boxSizing: 'border-box',
 };
 
 const modalHeaderStyles: React.CSSProperties = {

@@ -161,12 +161,28 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+export function isSave2OwnFundedOrder(order: any, paymentEvidence?: any): boolean {
+  if (!order) return false;
+  const source = String(order.source || '').toUpperCase();
+  const orderType = String(order.order_type || '').toUpperCase();
+  const notes = String(
+    paymentEvidence?.notes || order.payment_evidence?.notes || order.notes || ''
+  ).toUpperCase();
+  return (
+    source === 'SAVE2OWN' ||
+    orderType === 'SAVE2OWN' ||
+    Boolean(order.save2own_goal_id || order.save2own_goal || order.product_paid_via_save2own) ||
+    notes.includes('[SAVE2OWN DELIVERY FEE ONLY')
+  );
+}
+
 export interface AuthoritativeOrderPricing {
   subtotal: number;
   discount: number;
   deliveryFee: number | null;
   total: number;
   requiresManualQuote: boolean;
+  isSave2OwnDeliveryOnly?: boolean;
   source:
     | 'confirmed_quote'
     | 'checkout_calculation'
@@ -303,12 +319,17 @@ export function resolveAuthoritativeOrderPricing(
     source = 'fallback_zero';
   }
 
-  const total =
-    deliveryFee !== null && subtotal > 0
-      ? round2(Math.max(0, subtotal - discount + deliveryFee))
-      : rawStoredTotal !== null && rawStoredTotal > 0
-      ? round2(rawStoredTotal)
-      : round2(Math.max(0, subtotal - discount + (deliveryFee ?? 0)));
+  const isSave2OwnDeliveryOnly = isSave2OwnFundedOrder(order, paymentEvidence);
+
+  // For Save2Own delivery-only orders, the product price was already paid via Save2Own savings;
+  // checkout total payable is strictly the delivery fee only.
+  const total = isSave2OwnDeliveryOnly
+    ? round2(Math.max(0, deliveryFee ?? 0))
+    : deliveryFee !== null && subtotal > 0
+    ? round2(Math.max(0, subtotal - discount + deliveryFee))
+    : rawStoredTotal !== null && rawStoredTotal > 0
+    ? round2(rawStoredTotal)
+    : round2(Math.max(0, subtotal - discount + (deliveryFee ?? 0)));
 
   const hasStoredFeeMismatch =
     rawStoredDeliveryFee !== null &&
@@ -321,6 +342,7 @@ export function resolveAuthoritativeOrderPricing(
     deliveryFee,
     total,
     requiresManualQuote: anyPendingManualQuote && deliveryFee === null,
+    isSave2OwnDeliveryOnly,
     source,
     rawStoredDeliveryFee,
     hasStoredFeeMismatch,

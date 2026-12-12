@@ -83,12 +83,21 @@ export default function Header() {
     fetchUnread();
     fetchList();
 
+    const handleNotificationsUpdated = () => {
+      fetchUnread();
+      fetchList();
+    };
+    window.addEventListener('dovi-notifications-updated', handleNotificationsUpdated);
+
     const interval = setInterval(() => {
       fetchUnread();
       fetchList(); // also refresh the last 5 dropdown list items
     }, 30000);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('dovi-notifications-updated', handleNotificationsUpdated);
+    };
   }, [isAuthenticated, fetchUnread, fetchList]);
 
   // Click outside to close dropdown

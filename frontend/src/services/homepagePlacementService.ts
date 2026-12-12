@@ -6,6 +6,11 @@
 // ============================================================
 
 import apiClient from '@/api/client';
+import {
+  DEALS_CAMPAIGN_END_ISO,
+  LEGACY_BUGGY_END_DATE_PREFIX,
+  normalizeDealsEndTime,
+} from '@/utils/dealsCountdown';
 
 export interface FlashSaleConfig {
   flash_price: number | null;
@@ -79,7 +84,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 16500,
       "original_price": 20000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -137,7 +142,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 4800,
       "original_price": 6000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -208,7 +213,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 11500,
       "original_price": 13500,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -253,7 +258,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 54000,
       "original_price": 61000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -285,7 +290,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 9900,
       "original_price": 12000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -421,7 +426,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 22000,
       "original_price": 26500,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -440,7 +445,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 35000,
       "original_price": 40000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -511,7 +516,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 32000,
       "original_price": 37000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -569,7 +574,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 31000,
       "original_price": 35500,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -601,7 +606,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 21500,
       "original_price": 25000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -633,7 +638,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 12900,
       "original_price": 15700,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -665,7 +670,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 26000,
       "original_price": 30000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -684,7 +689,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 295000,
       "original_price": 320000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
     },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -703,7 +708,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 36500,
       "original_price": 42000,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -787,7 +792,7 @@ export const DEFAULT_SEEDED_PLACEMENTS: Record<string, ProductHomepagePlacement>
       "discount_price": 13200,
       "original_price": 15700,
       "start_time": "2026-01-01T00:00:00.000Z",
-      "end_time": "2028-12-31T23:59:59.000Z",
+      "end_time": DEALS_CAMPAIGN_END_ISO,
       "is_active": true
 },
     "updated_at": "2026-11-21T10:00:00.000Z"
@@ -1015,13 +1020,25 @@ function readLocal<T>(key: string, fallback: T): T {
                   discount_price: p.flash_sale.flash_price,
                   original_price: p.flash_sale.original_price,
                   start_time: p.flash_sale.start_time,
-                  end_time: p.flash_sale.end_time,
+                  end_time: normalizeDealsEndTime(p.flash_sale.end_time),
                   is_active: p.flash_sale.is_active,
                 };
               }
               p.is_discount = true;
               p.is_flash_deal = false;
               p.flash_sale = null;
+              modified = true;
+            }
+            // Migrate legacy 2028-12-31 placeholder end_time (750-day bug) to 1 January 2027
+            if (
+              p.discount_config &&
+              (!p.discount_config.end_time ||
+                String(p.discount_config.end_time).startsWith(LEGACY_BUGGY_END_DATE_PREFIX))
+            ) {
+              p.discount_config = {
+                ...p.discount_config,
+                end_time: DEALS_CAMPAIGN_END_ISO,
+              };
               modified = true;
             }
           }
@@ -1156,7 +1173,7 @@ export function isDiscountActiveNow(discount?: DiscountConfig | null, asOfDate: 
     if (!isNaN(start) && now < start) return false;
   }
   if (discount.end_time) {
-    const end = new Date(discount.end_time).getTime();
+    const end = new Date(normalizeDealsEndTime(discount.end_time)).getTime();
     if (!isNaN(end) && now > end) return false;
   }
 
@@ -1203,30 +1220,46 @@ export function getProductHomepagePlacement(productOrId: { id?: string; descript
   const storeMap = readLocal<Record<string, ProductHomepagePlacement>>(STORAGE_KEYS.PLACEMENTS, DEFAULT_SEEDED_PLACEMENTS);
   const fromStore = productId ? storeMap[String(productId)] : null;
 
+  const normalizePlacement = (p: ProductHomepagePlacement | null): ProductHomepagePlacement | null => {
+    if (!p) return null;
+    if (p.discount_config) {
+      return {
+        ...p,
+        discount_config: {
+          ...p.discount_config,
+          end_time: normalizeDealsEndTime(p.discount_config.end_time),
+        },
+      };
+    }
+    return p;
+  };
+
   if (fromDesc && fromStore) {
     const descTime = new Date(fromDesc.updated_at || 0).getTime();
     const storeTime = new Date(fromStore.updated_at || 0).getTime();
-    return descTime >= storeTime
-      ? {
-          product_id: String(productId || ''),
-          is_best_seller: Boolean(fromDesc.is_best_seller),
-          is_trending: Boolean(fromDesc.is_trending),
-          is_new_arrival: Boolean(fromDesc.is_new_arrival),
-          is_hot_sale: Boolean(fromDesc.is_hot_sale),
-          is_flash_deal: Boolean(fromDesc.is_flash_deal),
-          is_discount: Boolean(fromDesc.is_discount),
-          is_featured: Boolean(fromDesc.is_featured),
-          custom_section_ids: fromDesc.custom_section_ids || [],
-          section_orders: fromDesc.section_orders || {},
-          flash_sale: fromDesc.flash_sale || null,
-          discount_config: fromDesc.discount_config || null,
-          updated_at: fromDesc.updated_at || new Date().toISOString(),
-        }
-      : fromStore;
+    return normalizePlacement(
+      descTime >= storeTime
+        ? {
+            product_id: String(productId || ''),
+            is_best_seller: Boolean(fromDesc.is_best_seller),
+            is_trending: Boolean(fromDesc.is_trending),
+            is_new_arrival: Boolean(fromDesc.is_new_arrival),
+            is_hot_sale: Boolean(fromDesc.is_hot_sale),
+            is_flash_deal: Boolean(fromDesc.is_flash_deal),
+            is_discount: Boolean(fromDesc.is_discount),
+            is_featured: Boolean(fromDesc.is_featured),
+            custom_section_ids: fromDesc.custom_section_ids || [],
+            section_orders: fromDesc.section_orders || {},
+            flash_sale: fromDesc.flash_sale || null,
+            discount_config: fromDesc.discount_config || null,
+            updated_at: fromDesc.updated_at || new Date().toISOString(),
+          }
+        : fromStore
+    );
   }
 
   if (fromDesc) {
-    return {
+    return normalizePlacement({
       product_id: String(productId || ''),
       is_best_seller: Boolean(fromDesc.is_best_seller),
       is_trending: Boolean(fromDesc.is_trending),
@@ -1240,10 +1273,10 @@ export function getProductHomepagePlacement(productOrId: { id?: string; descript
       flash_sale: fromDesc.flash_sale || null,
       discount_config: fromDesc.discount_config || null,
       updated_at: fromDesc.updated_at || new Date().toISOString(),
-    };
+    });
   }
 
-  return fromStore || null;
+  return normalizePlacement(fromStore || null);
 }
 
 /**
@@ -1635,15 +1668,30 @@ export async function syncHomepagePlacementsFromServer(): Promise<Record<string,
       const { data } = await apiClient.get('/api/v1/admin/homepage/placements/');
       const serverPlacements = data?.placements;
       if (serverPlacements && typeof serverPlacements === 'object') {
+        const normalizedServer: Record<string, ProductHomepagePlacement> = {};
+        for (const pid of Object.keys(serverPlacements)) {
+          const item = serverPlacements[pid];
+          normalizedServer[pid] = item?.discount_config
+            ? {
+                ...item,
+                discount_config: {
+                  ...item.discount_config,
+                  end_time: normalizeDealsEndTime(item.discount_config.end_time),
+                },
+              }
+            : item;
+        }
         // Never dispatch reload events while hydrating from server; HomePage listeners would loop.
-        writeLocal(STORAGE_KEYS.PLACEMENTS, serverPlacements, false);
+        writeLocal(STORAGE_KEYS.PLACEMENTS, normalizedServer, false);
+        const serverSections = data?.sections;
+        if (Array.isArray(serverSections) && serverSections.length > 0) {
+          writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
+        }
+        return normalizedServer;
       }
       const serverSections = data?.sections;
       if (Array.isArray(serverSections) && serverSections.length > 0) {
         writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
-      }
-      if (serverPlacements && typeof serverPlacements === 'object') {
-        return serverPlacements;
       }
     } catch {}
     try {

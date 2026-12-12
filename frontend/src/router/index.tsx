@@ -60,7 +60,6 @@ const DashboardOverviewPage = lazy(() => import('@/pages/Dashboard/DashboardOver
 const ProfilePage = lazy(() => import('@/pages/Dashboard/ProfilePage'));
 const AddressesPage = lazy(() => import('@/pages/Dashboard/AddressesPage'));
 const PaymentMethodsPage = lazy(() => import('@/pages/Dashboard/PaymentMethodsPage'));
-const WishlistPage = lazy(() => import('@/pages/Dashboard/WishlistPage'));
 const RecentlyViewedPage = lazy(() => import('@/pages/Dashboard/RecentlyViewedPage'));
 const MyReviewsPage = lazy(() => import('@/pages/Dashboard/MyReviewsPage'));
 const NotificationsPage = lazy(() => import('@/pages/Dashboard/NotificationsPage'));
@@ -181,7 +180,7 @@ const router = createBrowserRouter([
           { path: 'profile', element: <ProfilePage /> },
           { path: 'orders', element: <OrderHistoryPage /> },
           { path: 'orders/:ref', element: <OrderDetailPage /> },
-          { path: 'wishlist', element: <WishlistPage /> },
+          { path: 'wishlist', element: <Navigate to="/dashboard" replace /> },
           { path: 'recently-viewed', element: <RecentlyViewedPage /> },
           { path: 'save2own', element: <Save2OwnGoalsPage /> },
           { path: 'reviews', element: <MyReviewsPage /> },

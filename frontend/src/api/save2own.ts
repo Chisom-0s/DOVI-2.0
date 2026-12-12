@@ -1033,9 +1033,25 @@ export const save2ownApi = {
     }
   },
 
-  checkout: async (id: string) => {
+  checkout: async (
+    id: string,
+    payload?: {
+      delivery_address_id?: string;
+      shipping_address_line_1?: string;
+      shipping_address_line_2?: string;
+      shipping_city?: string;
+      shipping_state?: string;
+      shipping_country?: string;
+      delivery_fee?: string | number;
+      delivery_only?: boolean;
+      payment_reference?: string;
+    }
+  ) => {
     try {
-      const { data } = await apiClient.post(`/api/v1/save2own/goals/${id}/checkout/`);
+      const { data } = await apiClient.post(
+        `/api/v1/save2own/goals/${encodeURIComponent(id)}/checkout/`,
+        payload || {}
+      );
       return data;
     } catch (err) {
       throw normalizeApiError(err);
