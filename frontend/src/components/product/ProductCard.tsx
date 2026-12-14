@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useCart } from '@/contexts/CartContext';
@@ -12,18 +12,75 @@ import { isDiscountActiveNow } from '@/services/homepagePlacementService';
 import { useSharedClock } from '@/utils/clock';
 import { getDealsCountdownState } from '@/utils/dealsCountdown';
 
+interface ProductCardCountdownProps {
+  endTime: string;
+  isActiveFlag?: boolean;
+  onExpire?: () => void;
+}
+
+/**
+ * Isolated 1-second timer leaf component so ticking seconds NEVER force
+ * the parent ProductCard or ItemImageLoader to re-render while scrolling.
+ */
+const ProductCardCountdown = memo(function ProductCardCountdown({
+  endTime,
+  isActiveFlag = true,
+  onExpire,
+}: ProductCardCountdownProps) {
+  const now = useSharedClock(true);
+  const countdownState = getDealsCountdownState(endTime, now);
+
+  useEffect(() => {
+    if (countdownState.isExpired && onExpire) {
+      onExpire();
+    }
+  }, [countdownState.isExpired, onExpire]);
+
+  if (!countdownState.isExpired && isActiveFlag) {
+    return (
+      <div
+        style={countdownPillStyles}
+        aria-label={countdownState.formatted}
+        title={countdownState.formatted}
+      >
+        {countdownState.units.map((unit, idx) => (
+          <span key={unit.label} style={{ display: 'contents' }}>
+            <span style={countdownUnitStyles}>
+              <span style={countdownValueStyles}>{unit.value}</span>
+              <span style={countdownLabelStyles}>{unit.label}</span>
+            </span>
+            {idx < countdownState.units.length - 1 && (
+              <span style={countdownSeparatorStyles} aria-hidden="true">:</span>
+            )}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  if (countdownState.isExpired && isActiveFlag) {
+    return (
+      <div style={expiredPillStyles}>
+        <span>Offer Ended</span>
+      </div>
+    );
+  }
+
+  return null;
+});
+
 interface ProductCardProps {
   key?: string;
   product: ProductSummary;
 }
 
-export default function ProductCard({ product }: ProductCardProps) {
+function ProductCardBase({ product }: ProductCardProps) {
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [isWishlistLoading, setIsWishlistLoading] = useState(false);
   const [isCartLoading, setIsCartLoading] = useState(false);
+  const [hasExpiredLocally, setHasExpiredLocally] = useState(false);
 
   const hasTimedDiscount = Boolean(product.discount_config?.end_time);
-  const now = useSharedClock(hasTimedDiscount);
 
   const handleWishlistToggle = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -77,22 +134,11 @@ export default function ProductCard({ product }: ProductCardProps) {
     }
   };
 
-  // Discount validation & dynamic campaign countdown (consistent across desktop and mobile)
-  const isDiscountValid = product.discount_config
-    ? isDiscountActiveNow(product.discount_config, now)
-    : Boolean(product.is_discount || (product.discount_percentage && product.discount_percentage > 0));
-
-  const countdownState = product.discount_config?.end_time
-    ? getDealsCountdownState(product.discount_config.end_time, now)
-    : null;
-  const countdownText =
-    isDiscountValid && countdownState && !countdownState.isExpired
-      ? countdownState.formatted
-      : null;
-  const isDealExpired = Boolean(
-    product.discount_config?.end_time &&
-      product.discount_config?.is_active !== false &&
-      countdownState?.isExpired
+  // Discount validation (only re-evaluates on expiration flip, never every second)
+  const isDiscountValid = !hasExpiredLocally && (
+    product.discount_config
+      ? isDiscountActiveNow(product.discount_config)
+      : Boolean(product.is_discount || (product.discount_percentage && product.discount_percentage > 0))
   );
 
   // Price calculations
@@ -181,17 +227,14 @@ export default function ProductCard({ product }: ProductCardProps) {
           {product.name}
         </h3>
 
-        {/* Individual Countdown Timer (dynamic from campaign end date; shows ended state when expired) */}
-        {countdownText ? (
-          <div style={countdownPillStyles}>
-            <span style={{ fontSize: '10px' }}>⏱️</span>
-            <span>Ends in {countdownText}</span>
-          </div>
-        ) : isDealExpired ? (
-          <div style={expiredPillStyles}>
-            <span>Offer Ended</span>
-          </div>
-        ) : null}
+        {/* Deals & Discounts Live 4-Unit Countdown Timer (isolated leaf component to prevent card re-renders) */}
+        {hasTimedDiscount && product.discount_config?.end_time && (
+          <ProductCardCountdown
+            endTime={product.discount_config.end_time}
+            isActiveFlag={product.discount_config.is_active !== false}
+            onExpire={() => setHasExpiredLocally(true)}
+          />
+        )}
 
         {/* Price & Add to Cart Action Row */}
         <div style={footerStyles}>
@@ -236,6 +279,31 @@ export default function ProductCard({ product }: ProductCardProps) {
   );
 }
 
+const ProductCard = memo(ProductCardBase, (prev, next) => {
+  const a = prev.product;
+  const b = next.product;
+  if (a === b) return true;
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.price === b.price &&
+    a.base_price === b.base_price &&
+    a.original_price === b.original_price &&
+    a.primary_image_url === b.primary_image_url &&
+    a.image_url === b.image_url &&
+    a.stock_quantity === b.stock_quantity &&
+    a.status === b.status &&
+    a.discount_percentage === b.discount_percentage &&
+    a.is_discount === b.is_discount &&
+    a.is_hot_sale === b.is_hot_sale &&
+    a.is_new_arrival === b.is_new_arrival &&
+    a.discount_config?.end_time === b.discount_config?.end_time &&
+    a.discount_config?.discount_price === b.discount_config?.discount_price
+  );
+});
+
+export default ProductCard;
+
 // ----------------------------------------------------------
 // Streamlined, Responsive Styling Tokens (Compact Heights)
 // ----------------------------------------------------------
@@ -270,9 +338,7 @@ const wishlistBtnStyles: React.CSSProperties = {
   width: '28px',
   height: '28px',
   borderRadius: '50%',
-  backgroundColor: 'rgba(255, 255, 255, 0.94)',
-  backdropFilter: 'blur(4px)',
-  WebkitBackdropFilter: 'blur(4px)',
+  backgroundColor: 'rgba(255, 255, 255, 0.95)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -362,17 +428,52 @@ const titleStyles: React.CSSProperties = {
 const countdownPillStyles: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  gap: '4px',
+  justifyContent: 'space-between',
+  flexWrap: 'nowrap',
+  gap: '2px',
+  color: '#c2410c',
+  backgroundColor: '#fff7ed',
+  border: '1px solid #fed7aa',
+  padding: '3px 5px',
+  borderRadius: '6px',
+  width: '100%',
+  boxSizing: 'border-box',
+  marginTop: '2px',
+  fontVariantNumeric: 'tabular-nums',
+};
+
+const countdownUnitStyles: React.CSSProperties = {
+  display: 'inline-flex',
+  flexDirection: 'column',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flex: '1 1 0',
+  minWidth: 0,
+  lineHeight: 1.05,
+};
+
+const countdownValueStyles: React.CSSProperties = {
   fontSize: '10px',
-  fontWeight: 700,
+  fontWeight: 800,
   color: '#dc2626',
-  backgroundColor: '#fef2f2',
-  border: '1px solid #fee2e2',
-  padding: '2px 6px',
-  borderRadius: '4px',
-  width: 'fit-content',
-  lineHeight: 1.2,
+  letterSpacing: '0.01em',
+};
+
+const countdownLabelStyles: React.CSSProperties = {
+  fontSize: '6.5px',
+  fontWeight: 700,
+  color: '#9a3412',
+  letterSpacing: '0.03em',
   marginTop: '1px',
+};
+
+const countdownSeparatorStyles: React.CSSProperties = {
+  fontSize: '9px',
+  fontWeight: 800,
+  color: '#f97316',
+  lineHeight: 1,
+  flexShrink: 0,
+  paddingBottom: '5px',
 };
 
 const expiredPillStyles: React.CSSProperties = {

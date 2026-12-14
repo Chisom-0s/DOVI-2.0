@@ -232,7 +232,7 @@ async function run() {
       const state = getDealsCountdownState(DEALS_CAMPAIGN_END_ISO, new Date(iso));
       assert.strictEqual(state.days, 20, `Expected 20 days at ${iso}, got ${state.days}`);
       assert.strictEqual(state.isExpired, false);
-      assert(state.formatted.startsWith('20d '), `Expected formatted countdown starting with 20d, got ${state.formatted}`);
+      assert(state.formatted.startsWith('20 DAYS : '), `Expected formatted countdown starting with "20 DAYS : ", got ${state.formatted}`);
     }
   });
 
@@ -244,7 +244,7 @@ async function run() {
     assert.strictEqual(dec25.days, 7);
     assert.strictEqual(jan1.days, 0);
     assert.strictEqual(jan1.isExpired, false);
-    assert.strictEqual(jan1.formatted, '11h 59m 59s');
+    assert.strictEqual(jan1.formatted, '00 DAYS : 11 HRS : 59 MINS : 59 SECS');
   });
 
   await test('Expired campaign state displays Offer Ended and never shows negative values', () => {

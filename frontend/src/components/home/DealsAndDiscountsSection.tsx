@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProductSummary } from '@/types';
 import ProductCard from '@/components/product/ProductCard';
@@ -13,33 +13,71 @@ interface DealsAndDiscountsSectionProps {
   viewAllUrl?: string;
 }
 
+/**
+ * Isolated 1-second campaign header timer so ticking seconds never force
+ * all product cards inside DealsAndDiscountsSection to re-render every second.
+ */
+const CampaignHeaderCountdown = memo(function CampaignHeaderCountdown({
+  onExpire,
+}: {
+  onExpire: () => void;
+}) {
+  const now = useSharedClock(true);
+  const campaignCountdown = getDealsCountdownState(DEALS_CAMPAIGN_END_ISO, now);
+
+  useEffect(() => {
+    if (campaignCountdown.isExpired) {
+      onExpire();
+    }
+  }, [campaignCountdown.isExpired, onExpire]);
+
+  if (campaignCountdown.isExpired) return null;
+
+  return (
+    <span
+      style={campaignCountdownPillStyles}
+      aria-label={campaignCountdown.formatted}
+    >
+      {campaignCountdown.formatted}
+    </span>
+  );
+});
+
 export default function DealsAndDiscountsSection({
   products,
   title = 'Deals & Discounts',
   subtitle = 'Exclusive markdowns and limited-time discounts',
   viewAllUrl = '/products?section=deals-and-discounts',
 }: DealsAndDiscountsSectionProps) {
-  const now = useSharedClock(true);
-  const campaignCountdown = getDealsCountdownState(DEALS_CAMPAIGN_END_ISO, now);
+  const [isCampaignExpired, setIsCampaignExpired] = useState(
+    () => getDealsCountdownState(DEALS_CAMPAIGN_END_ISO).isExpired
+  );
 
-  // Filter for valid active discounts
-  const activeDealProducts = (products || []).filter((p) => {
-    const discountConfig = (p as any).discount_config;
-    if (discountConfig) {
-      return isDiscountActiveNow(discountConfig, now);
-    }
-    return Boolean((p as any).is_discount) || ((p as any).discount_percentage && (p as any).discount_percentage > 0);
-  });
+  // Filter for valid active discounts (re-evaluates when products change or campaign expires)
+  const activeDealProducts = useMemo(() => {
+    const now = new Date();
+    return (products || []).filter((p) => {
+      const discountConfig = (p as any).discount_config;
+      if (discountConfig) {
+        return isDiscountActiveNow(discountConfig, now);
+      }
+      return Boolean((p as any).is_discount) || ((p as any).discount_percentage && (p as any).discount_percentage > 0);
+    });
+  }, [products, isCampaignExpired]);
 
-  const hasConfiguredDeals = (products || []).some(
-    (p) => Boolean((p as any).discount_config) || Boolean((p as any).is_discount)
+  const hasConfiguredDeals = useMemo(
+    () =>
+      (products || []).some(
+        (p) => Boolean((p as any).discount_config) || Boolean((p as any).is_discount)
+      ),
+    [products]
   );
 
   if ((!activeDealProducts || activeDealProducts.length === 0) && !hasConfiguredDeals) {
     return null;
   }
 
-  if (activeDealProducts.length === 0 && hasConfiguredDeals && campaignCountdown.isExpired) {
+  if (activeDealProducts.length === 0 && hasConfiguredDeals && isCampaignExpired) {
     return (
       <div className="deals-and-discounts-section" style={{ width: '100%' }}>
         <div style={sectionHeaderStyles}>
@@ -74,10 +112,8 @@ export default function DealsAndDiscountsSection({
             <span style={{ marginRight: '6px' }}>🏷️</span>
             {title}
           </h2>
-          {!campaignCountdown.isExpired && (
-            <span style={campaignCountdownPillStyles}>
-              ⏱️ {campaignCountdown.badgeText}
-            </span>
+          {!isCampaignExpired && (
+            <CampaignHeaderCountdown onExpire={() => setIsCampaignExpired(true)} />
           )}
           {subtitle && <p style={sectionSubtitleStyles}>{subtitle}</p>}
         </div>
@@ -95,7 +131,8 @@ export default function DealsAndDiscountsSection({
           overflowX: 'auto',
           paddingBottom: '12px',
           paddingTop: '2px',
-          scrollSnapType: 'x mandatory',
+          scrollSnapType: 'x proximity',
+          touchAction: 'pan-x pan-y',
           WebkitOverflowScrolling: 'touch',
           scrollbarWidth: 'thin',
         }}
@@ -163,6 +200,8 @@ const campaignCountdownPillStyles: React.CSSProperties = {
   fontSize: '11px',
   fontWeight: 700,
   whiteSpace: 'nowrap',
+  fontVariantNumeric: 'tabular-nums',
+  letterSpacing: '0.02em',
 };
 
 const expiredBannerPillStyles: React.CSSProperties = {

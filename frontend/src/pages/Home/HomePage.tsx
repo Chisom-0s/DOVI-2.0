@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import HeroBannerCarousel from '@/components/home/HeroBannerCarousel';
 import ProductCard from '@/components/product/ProductCard';
@@ -115,11 +115,28 @@ function buildSectionsMap(sections: HomepageSection[]): Record<string, HomepageS
   return map;
 }
 
+function getSectionsSignature(sections: HomepageSection[]): string {
+  return sections
+    .map((s) => {
+      const pSig = (s.products || [])
+        .map((p) => `${p.id}:${p.price ?? p.base_price ?? ''}:${p.stock_quantity ?? ''}`)
+        .join(',');
+      return `${s.key}[${pSig}]`;
+    })
+    .join('|');
+}
+
 export default function HomePage() {
-  // Mount with cached sections hydrated from the complete eligible catalogue for instant render
+  // Mount with cached sections hydrated once lazily (never re-runs during re-renders)
   const [sectionsMap, setSectionsMap] = useState<Record<string, HomepageSection>>(() =>
     buildSectionsMap(getCachedHomepageSections())
   );
+  const lastSectionsSigRef = useRef<string>('');
+  if (!lastSectionsSigRef.current && Object.keys(sectionsMap).length > 0) {
+    lastSectionsSigRef.current = getSectionsSignature(
+      Array.from(new Set(Object.values(sectionsMap)))
+    );
+  }
 
   const [isLoading, setIsLoading] = useState<boolean>(() => Object.keys(sectionsMap).length === 0);
 
@@ -127,13 +144,20 @@ export default function HomePage() {
     let isMounted = true;
     let inFlightLoad: Promise<void> | null = null;
 
+    const commitSectionsIfChanged = (sections: HomepageSection[]) => {
+      const nextSig = getSectionsSignature(sections);
+      if (nextSig === lastSectionsSigRef.current) return;
+      lastSectionsSigRef.current = nextSig;
+      setSectionsMap(buildSectionsMap(sections));
+    };
+
     const loadHomeData = async (forceRefresh = false) => {
       if (inFlightLoad && !forceRefresh) return inFlightLoad;
       inFlightLoad = (async () => {
         try {
           const data = await homepageApi.getData({ forceRefresh });
           if (isMounted && data && Array.isArray(data.sections)) {
-            setSectionsMap(buildSectionsMap(data.sections));
+            commitSectionsIfChanged(data.sections);
           }
         } catch (err) {
           console.error('Failed to load homepage data:', err);
@@ -151,7 +175,7 @@ export default function HomePage() {
       if (!isMounted) return;
       const latest = getCachedHomepageSections(true);
       if (latest.length > 0) {
-        setSectionsMap(buildSectionsMap(latest));
+        commitSectionsIfChanged(latest);
         setIsLoading(false);
       }
     };
@@ -270,7 +294,8 @@ export default function HomePage() {
             overflowX: 'auto',
             paddingBottom: '16px',
             paddingTop: '4px',
-            scrollSnapType: 'x mandatory',
+            scrollSnapType: 'x proximity',
+            touchAction: 'pan-x pan-y',
             WebkitOverflowScrolling: 'touch',
             scrollbarWidth: 'thin',
           }}

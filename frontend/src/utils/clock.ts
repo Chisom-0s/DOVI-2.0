@@ -19,6 +19,8 @@ export function useSharedClock(enabled = true): Date {
 
   useEffect(() => {
     if (!enabled) return;
+    sharedNow = new Date();
+    setNow(sharedNow);
     listeners.add(setNow);
     if (!timer) {
       timer = setInterval(tick, 1000);

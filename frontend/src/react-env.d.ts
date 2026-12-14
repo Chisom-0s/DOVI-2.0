@@ -26,6 +26,10 @@ declare module 'react' {
   export function useCallback<T extends (...args: any[]) => any>(callback: T, deps: any[]): T;
   export function useMemo<T>(factory: () => T, deps: any[]): T;
   export function useId(): string;
+  export function memo<P extends object>(
+    Component: (props: P) => ReactNode,
+    propsAreEqual?: (prevProps: Readonly<P>, nextProps: Readonly<P>) => boolean
+  ): (props: P) => ReactNode;
   export function StrictMode({ children }: { children: ReactNode }): any;
 
   export class Component<P = {}, S = {}> {

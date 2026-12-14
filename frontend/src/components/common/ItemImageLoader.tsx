@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { normalizeUrl, getMediaProxyFallbackUrl } from '@/utils/image';
 
 export interface ItemImageLoaderProps {
@@ -15,7 +15,7 @@ export interface ItemImageLoaderProps {
   onLoad?: () => void;
 }
 
-export function ItemImageLoader({
+export const ItemImageLoader = memo(function ItemImageLoader({
   src,
   fallbackSrc,
   alt,
@@ -37,6 +37,9 @@ export function ItemImageLoader({
     );
   }, [src, fallbackSrc]);
 
+  const candidatesKey = candidates.join('|');
+  const prevCandidatesKeyRef = useRef<string>(candidatesKey);
+
   const [candidateIndex, setCandidateIndex] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(candidates.length > 0);
   const [hasError, setHasError] = useState<boolean>(candidates.length === 0);
@@ -44,12 +47,14 @@ export function ItemImageLoader({
 
   const currentSrc = candidates[candidateIndex] || '';
 
-  // Reset candidate state when source props change
+  // Only reset candidate state when the actual resolved URL list changes (prevents image reloads on re-render)
   useEffect(() => {
+    if (prevCandidatesKeyRef.current === candidatesKey) return;
+    prevCandidatesKeyRef.current = candidatesKey;
     setCandidateIndex(0);
     setHasError(candidates.length === 0);
     setIsLoading(candidates.length > 0);
-  }, [candidates]);
+  }, [candidatesKey, candidates.length]);
 
   // Synchronously verify if the image is already cached / completed
   useEffect(() => {
@@ -89,49 +94,31 @@ export function ItemImageLoader({
     ...style,
   };
 
-  const placeholderStyles: React.CSSProperties = {
-    position: 'absolute',
-    inset: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f1f5f9',
-    padding: '16px',
-    zIndex: 1,
-    transition: 'opacity 200ms ease-out',
-    opacity: isLoading && !hasError ? 1 : 0,
-    pointerEvents: 'none',
-  };
-
   return (
     <div className={`item-image-loader-container ${className}`} style={containerStyles}>
-      {/* Neutral Skeleton Pulse Shimmer Placeholder (Fades out when loaded) */}
-      <div style={placeholderStyles}>
-        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-          <div className="dovi-neutral-pulse" style={{ animationDelay: '0s' }} />
-          <div className="dovi-neutral-pulse" style={{ animationDelay: '0.2s' }} />
-          <div className="dovi-neutral-pulse" style={{ animationDelay: '0.4s' }} />
-        </div>
-
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-            @keyframes doviNeutralShimmer {
-              0%, 100% { opacity: 0.3; transform: scale(0.85); }
-              50% { opacity: 0.8; transform: scale(1.1); }
-            }
-            .dovi-neutral-pulse {
-              width: 8px;
-              height: 8px;
-              border-radius: 50%;
-              background-color: #cbd5e1;
-              animation: doviNeutralShimmer 1.2s infinite ease-in-out;
-            }
-          `,
+      {/* Neutral Skeleton Pulse Shimmer Placeholder — unmounted once loaded so zero hidden GPU animations persist */}
+      {isLoading && !hasError && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            padding: '16px',
+            zIndex: 1,
+            pointerEvents: 'none',
           }}
-        />
-      </div>
+        >
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <div className="dovi-neutral-pulse" style={{ animationDelay: '0s' }} />
+            <div className="dovi-neutral-pulse" style={{ animationDelay: '0.2s' }} />
+            <div className="dovi-neutral-pulse" style={{ animationDelay: '0.4s' }} />
+          </div>
+        </div>
+      )}
 
       {/* Target Product / Item Image */}
       {currentSrc && !hasError ? (
@@ -148,7 +135,7 @@ export function ItemImageLoader({
             height: '100%',
             objectFit: objectFit,
             opacity: isLoading ? 0 : 1,
-            transition: 'opacity 250ms ease-in-out',
+            transition: 'opacity 200ms ease-out',
             ...imageStyle,
           }}
         />
@@ -164,6 +151,6 @@ export function ItemImageLoader({
       ) : null}
     </div>
   );
-}
+});
 
 export default ItemImageLoader;

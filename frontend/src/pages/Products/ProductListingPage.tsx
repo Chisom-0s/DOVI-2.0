@@ -140,7 +140,23 @@ export default function ProductListingPage() {
         options
       );
 
-      setProducts(response.results);
+      setProducts((prev) => {
+        const next = response.results;
+        if (
+          prev.length === next.length &&
+          prev.every(
+            (p, i) =>
+              p.id === next[i].id &&
+              p.price === next[i].price &&
+              p.base_price === next[i].base_price &&
+              p.stock_quantity === next[i].stock_quantity &&
+              p.primary_image_url === next[i].primary_image_url
+          )
+        ) {
+          return prev;
+        }
+        return next;
+      });
       setPage(1);
       setHasMore(false); // All products loaded on one continuous page!
     } catch (err: any) {
