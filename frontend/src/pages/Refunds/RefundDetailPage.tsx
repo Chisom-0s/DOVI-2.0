@@ -30,8 +30,12 @@ export default function RefundDetailPage() {
     fetchRefund();
   }, [id]);
 
-  const formatCurrency = (val: string) =>
-    new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(parseFloat(val));
+  const formatCurrency = (val: string) => {
+    const num = parseFloat(val || '0');
+    return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(
+      Number.isFinite(num) ? num : 0
+    );
+  };
 
   if (isLoading) {
     return (
@@ -56,7 +60,10 @@ export default function RefundDetailPage() {
 
   return (
     <div className="container" style={pageStyles}>
-      <Link to="/dashboard/orders" style={backLinkStyles}>← My Orders</Link>
+      <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+        <Link to="/dashboard/refunds" style={backLinkStyles}>← All Refund Requests</Link>
+        <Link to="/dashboard/orders" style={backLinkStyles}>← My Orders</Link>
+      </div>
 
       <h1 style={titleStyles}>Refund Request</h1>
 

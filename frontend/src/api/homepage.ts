@@ -328,8 +328,15 @@ let isCompleteLiveSnapshot = false;
 let lastProductsFetchTime = 0;
 let lastProductsFailureTime = 0;
 let pendingProductsFetch: Promise<ProductSummary[]> | null = null;
+let lastKnownCatalogueCount: number | null = null;
+let lastKnownNewestId: string | null = null;
+let lastKnownNewestUpdatedAt: string | null = null;
+let lastFreshnessCheckTime = 0;
+let pendingFreshnessCheck: Promise<{ changed: boolean; count?: number; newestId?: string | null }> | null = null;
 const PRODUCTS_CACHE_TTL_MS = 60 * 1000; // 60s SWR revalidation threshold
 const PRODUCTS_FAILURE_COOLDOWN_MS = 15 * 1000; // Back off 15s after network/429 failure
+const CATALOGUE_POLL_INTERVAL_MS = 30 * 1000; // 30s lightweight freshness check while tab is visible
+const MIN_VISIBILITY_CHECK_INTERVAL_MS = 5 * 1000; // Throttle rapid tab-focus / visibility checks
 
 function filterAndEnrichEligible(list: ProductSummary[], deletedIds: string[]): ProductSummary[] {
   return sortProductsNewestFirst(
@@ -454,19 +461,205 @@ export function invalidateCompleteCatalogueCache(): void {
   isCompleteLiveSnapshot = false;
   lastProductsFetchTime = 0;
   lastProductsFailureTime = 0;
+  lastKnownCatalogueCount = null;
+  lastKnownNewestId = null;
+  lastKnownNewestUpdatedAt = null;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(HOMEPAGE_SECTIONS_CACHE_KEY);
+    }
+  } catch { }
 }
 
-async function fetchProductPageWithRetry(page: number, pageSize: number): Promise<any> {
+function updateCatalogueFingerprint(items: ProductSummary[], serverCount?: number): void {
+  const sorted = sortProductsNewestFirst(items || []);
+  const newest = sorted[0] || null;
+  lastKnownCatalogueCount = typeof serverCount === 'number' ? serverCount : sorted.length;
+  lastKnownNewestId = newest?.id ? String(newest.id) : null;
+  lastKnownNewestUpdatedAt = newest ? String((newest as any).updated_at || newest.created_at || '') : null;
+}
+
+/**
+ * Lightweight freshness probe (fetches only 1 newest product) to detect newly
+ * published, updated, or unpublished products across devices/domains without
+ * downloading the entire catalogue when nothing has changed.
+ */
+export async function checkCatalogueFreshness(options?: {
+  minIntervalMs?: number;
+  force?: boolean;
+}): Promise<{ changed: boolean; count?: number; newestId?: string | null }> {
+  const force = Boolean(options?.force);
+  const minIntervalMs = options?.minIntervalMs ?? MIN_VISIBILITY_CHECK_INTERVAL_MS;
+  const now = Date.now();
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { changed: false };
+  }
+  if (!force && lastProductsFailureTime > 0 && now - lastProductsFailureTime < PRODUCTS_FAILURE_COOLDOWN_MS) {
+    return { changed: false };
+  }
+  if (!force && lastFreshnessCheckTime > 0 && now - lastFreshnessCheckTime < minIntervalMs) {
+    return { changed: false };
+  }
+  if (pendingProductsFetch) {
+    return { changed: false };
+  }
+  if (pendingFreshnessCheck) {
+    return pendingFreshnessCheck;
+  }
+
+  lastFreshnessCheckTime = now;
+
+  pendingFreshnessCheck = (async () => {
+    try {
+      const { data } = await apiClient.get('/api/v1/products/', {
+        params: {
+          page: 1,
+          page_size: 1,
+          ordering: '-created_at',
+          _ts: Date.now(),
+        },
+      });
+      const list: any[] = Array.isArray(data) ? data : data?.results || [];
+      const serverCount = typeof data?.count === 'number' ? data.count : list.length;
+      const newestRaw = list[0] || null;
+      const newestId = newestRaw?.id ? String(newestRaw.id) : null;
+      const newestUpdatedAt = newestRaw
+        ? String(newestRaw.updated_at || newestRaw.created_at || '')
+        : null;
+
+      const currentItems = inMemoryProductsCache || getInstantCompleteCatalogue();
+      const hasNewestInMemory = newestId
+        ? currentItems.some((p) => String(p.id) === newestId)
+        : true;
+
+      const baselineCount =
+        lastKnownCatalogueCount !== null ? lastKnownCatalogueCount : currentItems.length;
+      const countChanged = serverCount !== baselineCount;
+      const newestIdChanged =
+        newestId !== null &&
+        ((lastKnownNewestId !== null && newestId !== lastKnownNewestId) || !hasNewestInMemory);
+      const newestUpdatedChanged =
+        lastKnownNewestUpdatedAt !== null &&
+        newestUpdatedAt !== null &&
+        newestId === lastKnownNewestId &&
+        newestUpdatedAt !== lastKnownNewestUpdatedAt;
+
+      if (countChanged || newestIdChanged || newestUpdatedChanged || !isCompleteLiveSnapshot) {
+        await fetchRealBackendProducts({ forceRefresh: true });
+        return { changed: true, count: serverCount, newestId };
+      }
+
+      return { changed: false, count: serverCount, newestId };
+    } catch {
+      return { changed: false };
+    } finally {
+      pendingFreshnessCheck = null;
+    }
+  })();
+
+  return pendingFreshnessCheck;
+}
+
+let autoRefreshSubscriberCount = 0;
+let autoRefreshIntervalId: ReturnType<typeof setInterval> | null = null;
+let autoRefreshCleanupFns: Array<() => void> = [];
+
+/**
+ * Reference-counted background catalogue auto-refresh shared by Homepage and
+ * Marketplace. Refreshes automatically while the tab is open, when returning
+ * to an inactive tab, on bfcache restore, on network reconnect, or when
+ * another storefront tab syncs a newer snapshot — without duplicate timers.
+ */
+export function subscribeToCatalogueAutoRefresh(): () => void {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+
+  autoRefreshSubscriberCount += 1;
+
+  if (autoRefreshSubscriberCount === 1) {
+    const triggerCheck = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void checkCatalogueFreshness({ minIntervalMs: MIN_VISIBILITY_CHECK_INTERVAL_MS });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerCheck();
+      }
+    };
+
+    const handlePageShow = (ev: PageTransitionEvent) => {
+      if (ev.persisted || document.visibilityState === 'visible') {
+        triggerCheck();
+      }
+    };
+
+    const handleStorage = (ev: StorageEvent) => {
+      if (ev.key === COMPLETE_CATALOGUE_CACHE_KEY && ev.newValue) {
+        try {
+          const parsed = JSON.parse(ev.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            inMemoryProductsCache = parsed;
+            isCompleteLiveSnapshot = true;
+            lastProductsFetchTime = Date.now();
+            updateCatalogueFingerprint(parsed);
+            emitCatalogueSynced();
+          }
+        } catch { }
+      }
+    };
+
+    autoRefreshIntervalId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void checkCatalogueFreshness({ minIntervalMs: CATALOGUE_POLL_INTERVAL_MS - 1000 });
+    }, CATALOGUE_POLL_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', triggerCheck);
+    window.addEventListener('online', triggerCheck);
+    window.addEventListener('pageshow', handlePageShow as EventListener);
+    window.addEventListener('storage', handleStorage);
+
+    autoRefreshCleanupFns = [
+      () => {
+        if (autoRefreshIntervalId !== null) {
+          clearInterval(autoRefreshIntervalId);
+          autoRefreshIntervalId = null;
+        }
+      },
+      () => document.removeEventListener('visibilitychange', handleVisibilityChange),
+      () => window.removeEventListener('focus', triggerCheck),
+      () => window.removeEventListener('online', triggerCheck),
+      () => window.removeEventListener('pageshow', handlePageShow as EventListener),
+      () => window.removeEventListener('storage', handleStorage),
+    ];
+  }
+
+  let unsubscribed = false;
+  return () => {
+    if (unsubscribed) return;
+    unsubscribed = true;
+    autoRefreshSubscriberCount = Math.max(0, autoRefreshSubscriberCount - 1);
+    if (autoRefreshSubscriberCount === 0) {
+      autoRefreshCleanupFns.forEach((fn) => {
+        try { fn(); } catch { }
+      });
+      autoRefreshCleanupFns = [];
+    }
+  };
+}
+
+async function fetchProductPageWithRetry(page: number, pageSize: number, cacheBust?: number): Promise<any> {
+  const params: Record<string, any> = { page, page_size: pageSize };
+  if (cacheBust) params._ts = cacheBust;
   try {
-    const { data } = await apiClient.get('/api/v1/products/', {
-      params: { page, page_size: pageSize },
-    });
+    const { data } = await apiClient.get('/api/v1/products/', { params });
     return data;
   } catch (firstErr) {
     await new Promise((resolve) => setTimeout(resolve, 600));
-    const { data } = await apiClient.get('/api/v1/products/', {
-      params: { page, page_size: pageSize },
-    });
+    const { data } = await apiClient.get('/api/v1/products/', { params });
     return data;
   }
 }
@@ -494,6 +687,7 @@ export async function fetchRealBackendProducts(options?: { forceRefresh?: boolea
       inMemoryProductsCache = verified.items;
       isCompleteLiveSnapshot = true;
       lastProductsFetchTime = verified.timestamp;
+      updateCatalogueFingerprint(verified.items);
       return filterAndEnrichEligible(verified.items, deletedIds);
     }
   }
@@ -510,6 +704,7 @@ export async function fetchRealBackendProducts(options?: { forceRefresh?: boolea
 
   pendingProductsFetch = (async () => {
     await syncHomepagePlacementsFromServer().catch(() => { });
+    const cacheBust = forceRefresh ? Date.now() : undefined;
 
     // 3. Fetch complete live catalogue using bounded pages.
     // Try page_size=100 first for single-roundtrip speed; automatically fall back to
@@ -519,15 +714,17 @@ export async function fetchRealBackendProducts(options?: { forceRefresh?: boolea
       let firstPageData: any = null;
 
       try {
+        const firstParams: Record<string, any> = { page: 1, page_size: 100 };
+        if (cacheBust) firstParams._ts = cacheBust;
         const { data } = await apiClient.get('/api/v1/products/', {
-          params: { page: 1, page_size: 100 },
+          params: firstParams,
         });
         firstPageData = data;
       } catch (largeBatchErr: any) {
         console.warn('page_size=100 catalogue fetch failed, falling back to bounded 24-item batches:', largeBatchErr?.message || largeBatchErr);
         activePageSize = 24;
         try {
-          firstPageData = await fetchProductPageWithRetry(1, 24);
+          firstPageData = await fetchProductPageWithRetry(1, 24, cacheBust);
         } catch (smallBatchErr: any) {
           lastProductsFailureTime = Date.now();
           console.warn('Initial bounded product page fetch failed, falling back to cache:', smallBatchErr?.message || smallBatchErr);
@@ -559,7 +756,7 @@ export async function fetchRealBackendProducts(options?: { forceRefresh?: boolea
 
         while (hasMore && nextPage <= MAX_CATALOGUE_PAGES) {
           try {
-            const nextData = await fetchProductPageWithRetry(nextPage, activePageSize);
+            const nextData = await fetchProductPageWithRetry(nextPage, activePageSize, cacheBust);
             const nextList: any[] = Array.isArray(nextData) ? nextData : nextData?.results || [];
             if (nextList.length === 0) {
               completedAllPages = true;
@@ -608,7 +805,14 @@ export async function fetchRealBackendProducts(options?: { forceRefresh?: boolea
           isCompleteLiveSnapshot = true;
           lastProductsFetchTime = Date.now();
           lastProductsFailureTime = 0;
+          updateCatalogueFingerprint(normalizedLive, expectedTotal);
           persistCompleteCatalogueSnapshot(normalizedLive, lastProductsFetchTime);
+          try {
+            const rebuiltSections = getCachedHomepageSections(true);
+            if (rebuiltSections.length > 0 && typeof localStorage !== 'undefined') {
+              localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(rebuiltSections));
+            }
+          } catch { }
           emitCatalogueSynced();
           return normalizedLive;
         }
@@ -1065,7 +1269,7 @@ export const DEFAULT_HERO_BANNERS: HomepageBanner[] = [
   },
 ];
 
-export function getCachedHomepageSections(): HomepageSection[] {
+export function getCachedHomepageSections(rebuildFromCatalogue = false): HomepageSection[] {
   const isExcluded = (s: HomepageSection) =>
     s.key === 'FEATURED_CATEGORIES' ||
     s.key === 'TOP_VENDORS' ||
@@ -1078,16 +1282,18 @@ export function getCachedHomepageSections(): HomepageSection[] {
   const completeCatalogue = getInstantCompleteCatalogue();
   const deletedIds = getDeletedProductIds();
 
-  try {
-    const cached = typeof localStorage !== 'undefined' ? localStorage.getItem(HOMEPAGE_SECTIONS_CACHE_KEY) : null;
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const filtered = parsed.filter((s: HomepageSection) => s.is_active && !isExcluded(s));
-        return ensureCompleteHomepageCatalogue(filtered, completeCatalogue, deletedIds).sections;
+  if (!rebuildFromCatalogue) {
+    try {
+      const cached = typeof localStorage !== 'undefined' ? localStorage.getItem(HOMEPAGE_SECTIONS_CACHE_KEY) : null;
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const filtered = parsed.filter((s: HomepageSection) => s.is_active && !isExcluded(s));
+          return ensureCompleteHomepageCatalogue(filtered, completeCatalogue, deletedIds).sections;
+        }
       }
-    }
-  } catch { }
+    } catch { }
+  }
 
   try {
     const rawSections = getMockSections();

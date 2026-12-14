@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useParams, useLocation } from 'react-router-dom';
 import { productsApi } from '@/api/products';
-import { getInstantCompleteCatalogue } from '@/api/homepage';
+import { getInstantCompleteCatalogue, subscribeToCatalogueAutoRefresh } from '@/api/homepage';
 import type { APIError, ProductSummary } from '@/types';
 import ProductCard from '@/components/product/ProductCard';
 import { SkeletonCard } from '@/components/common/Skeleton';
@@ -160,6 +160,7 @@ export default function ProductListingPage() {
 
   useEffect(() => {
     void fetchProducts();
+    const unsubscribeAutoRefresh = subscribeToCatalogueAutoRefresh();
     const handleCatalogueSynced = () => {
       void fetchProducts({ skipLiveRevalidation: true });
     };
@@ -169,6 +170,7 @@ export default function ProductListingPage() {
     window.addEventListener('dovi-catalogue-synced', handleCatalogueSynced);
     window.addEventListener('dovi-products-updated', handleProductsUpdated);
     return () => {
+      unsubscribeAutoRefresh();
       window.removeEventListener('dovi-catalogue-synced', handleCatalogueSynced);
       window.removeEventListener('dovi-products-updated', handleProductsUpdated);
     };

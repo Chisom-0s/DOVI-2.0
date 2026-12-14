@@ -103,6 +103,16 @@ export function invalidateProductQueryCache(): void {
   invalidateCompleteCatalogueCache();
 }
 
+// Automatically clear per-query SWR cache whenever the shared live catalogue syncs new products
+if (typeof window !== 'undefined') {
+  window.addEventListener('dovi-catalogue-synced', () => {
+    productListQueryCache.clear();
+  });
+  window.addEventListener('dovi-products-updated', () => {
+    productListQueryCache.clear();
+  });
+}
+
 export const productsApi = {
   list: async (filters?: ProductFilters): Promise<PaginatedResponse<ProductSummary>> => {
     const requestedPage = filters?.page || 1;

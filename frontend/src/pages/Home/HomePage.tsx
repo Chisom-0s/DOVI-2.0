@@ -4,7 +4,7 @@ import HeroBannerCarousel from '@/components/home/HeroBannerCarousel';
 import ProductCard from '@/components/product/ProductCard';
 import DealsAndDiscountsSection from '@/components/home/DealsAndDiscountsSection';
 import TrendingNowCarousel from '@/components/home/TrendingNowCarousel';
-import { homepageApi, getCachedHomepageSections } from '@/api/homepage';
+import { homepageApi, getCachedHomepageSections, subscribeToCatalogueAutoRefresh } from '@/api/homepage';
 import type { HomepageSection, ProductSummary } from '@/types';
 import {
   ProductCardSkeleton,
@@ -149,7 +149,7 @@ export default function HomePage() {
 
     const syncFromCachedCatalogue = () => {
       if (!isMounted) return;
-      const latest = getCachedHomepageSections();
+      const latest = getCachedHomepageSections(true);
       if (latest.length > 0) {
         setSectionsMap(buildSectionsMap(latest));
         setIsLoading(false);
@@ -165,6 +165,7 @@ export default function HomePage() {
     };
 
     void loadHomeData(false);
+    const unsubscribeAutoRefresh = subscribeToCatalogueAutoRefresh();
 
     window.addEventListener('dovi-catalogue-synced', syncFromCachedCatalogue);
     window.addEventListener('dovi-merchandising-updated', handleMerchandisingUpdated);
@@ -173,6 +174,7 @@ export default function HomePage() {
 
     return () => {
       isMounted = false;
+      unsubscribeAutoRefresh();
       window.removeEventListener('dovi-catalogue-synced', syncFromCachedCatalogue);
       window.removeEventListener('dovi-merchandising-updated', handleMerchandisingUpdated);
       window.removeEventListener('dovi-homepage-placements-updated', handleMerchandisingUpdated);
