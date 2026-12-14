@@ -178,7 +178,15 @@ async function run() {
     },
   };
 
-  const eligibilityMod = loadTsModule('frontend/src/utils/catalogueEligibility.ts');
+  const eligibilityBase = loadTsModule('frontend/src/utils/catalogueEligibility.ts', {
+    './catalogueShuffle': { shuffleCatalogueBalanced: (x) => x },
+  });
+  const shuffleMod = loadTsModule('frontend/src/utils/catalogueShuffle.ts', {
+    './catalogueEligibility': eligibilityBase,
+  });
+  const eligibilityMod = loadTsModule('frontend/src/utils/catalogueEligibility.ts', {
+    './catalogueShuffle': shuffleMod,
+  });
   const homepageMod = loadTsModule('frontend/src/api/homepage.ts', {
     './client': { __esModule: true, default: mockApiClient },
     './seedProducts': { SEED_RAW_PRODUCTS: [] },
@@ -194,6 +202,7 @@ async function run() {
       DEFAULT_CORE_SECTIONS: [],
     },
     '@/utils/catalogueEligibility': eligibilityMod,
+    '@/utils/catalogueShuffle': shuffleMod,
   });
 
   const {

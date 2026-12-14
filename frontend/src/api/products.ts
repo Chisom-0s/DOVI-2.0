@@ -13,6 +13,7 @@ import {
   sortProductsNewestFirst,
   getDeletedProductIds,
 } from '@/utils/catalogueEligibility';
+import { shuffleCatalogueBalanced } from '@/utils/catalogueShuffle';
 import { normalizeUrl } from '@/utils/image';
 import { enrichProductWithDelivery } from '@/services/deliveryPricingService';
 import {
@@ -30,7 +31,7 @@ export interface ProductFilters {
   subcategory?: string;
   q?: string;
   search?: string;
-  sort?: 'price_asc' | 'price_desc' | 'newest' | 'rating';
+  sort?: 'recommended' | 'price_asc' | 'price_desc' | 'newest' | 'rating';
   min_price?: number;
   max_price?: number;
   min_rating?: number;
@@ -392,8 +393,11 @@ export const productsApi = {
       });
     }
 
-    // Apply sorting across full catalogue
-    if (filters?.sort === 'newest' || !filters?.sort) {
+    // Apply explicit sorting if chosen by customer; otherwise use the shared 24h
+    // category-balanced shuffled catalogue for general browsing (respecting
+    // explicit category filters with newest-first ordering when filtered).
+    const hasExplicitCategoryFilter = Boolean(filters?.category || filters?.subcategory);
+    if (filters?.sort === 'newest') {
       cleaned = sortProductsNewestFirst(cleaned);
     } else if (filters?.sort === 'price_asc') {
       cleaned = [...cleaned].sort((a, b) => {
@@ -409,6 +413,10 @@ export const productsApi = {
       });
     } else if (filters?.sort === 'rating') {
       cleaned = [...cleaned].sort((a, b) => (b.average_rating || 0) - (a.average_rating || 0));
+    } else if (hasExplicitCategoryFilter) {
+      cleaned = sortProductsNewestFirst(cleaned);
+    } else {
+      cleaned = shuffleCatalogueBalanced(cleaned);
     }
 
     return {

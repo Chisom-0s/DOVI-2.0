@@ -30,7 +30,7 @@ export default function ProductListingPage() {
   // Extract query filters from URL search params
   const categoryParam = searchParams.get('category') ?? '';
   const subcategoryParam = searchParams.get('subcategory') ?? '';
-  const sortParam = searchParams.get('sort') ?? 'newest';
+  const sortParam = searchParams.get('sort') ?? 'recommended';
   const minPriceParam = searchParams.get('min_price') ?? '';
   const maxPriceParam = searchParams.get('max_price') ?? '';
   const minRatingParam = searchParams.get('min_rating') ?? '';
@@ -129,7 +129,7 @@ export default function ProductListingPage() {
         {
           category: categoryParam || undefined,
           subcategory: subcategoryParam || undefined,
-          sort: sortParam as 'price_asc' | 'price_desc' | 'newest' | 'rating',
+          sort: sortParam as 'recommended' | 'price_asc' | 'price_desc' | 'newest' | 'rating',
           min_price: minPriceParam ? parseFloat(minPriceParam) : undefined,
           max_price: maxPriceParam ? parseFloat(maxPriceParam) : undefined,
           min_rating: minRatingParam ? parseFloat(minRatingParam) : undefined,
@@ -187,7 +187,7 @@ export default function ProductListingPage() {
         page_size: 24,
         category: categoryParam || undefined,
         subcategory: subcategoryParam || undefined,
-        sort: sortParam as 'price_asc' | 'price_desc' | 'newest' | 'rating',
+        sort: sortParam as 'recommended' | 'price_asc' | 'price_desc' | 'newest' | 'rating',
         min_price: minPriceParam ? parseFloat(minPriceParam) : undefined,
         max_price: maxPriceParam ? parseFloat(maxPriceParam) : undefined,
         min_rating: minRatingParam ? parseFloat(minRatingParam) : undefined,
@@ -545,6 +545,7 @@ export default function ProductListingPage() {
               className="marketplace-sort-select"
               aria-label="Sort products"
             >
+              <option value="recommended">Recommended</option>
               <option value="newest">Newest Arrivals</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>

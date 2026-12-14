@@ -1,4 +1,5 @@
 import type { HomepageSection, ProductSummary } from '@/types';
+import { shuffleCatalogueBalanced } from './catalogueShuffle';
 
 const EXCLUDED_PRODUCT_STATUSES = new Set([
   'ARCHIVED',
@@ -103,7 +104,7 @@ export function ensureCompleteHomepageCatalogue(
   completeCatalogue: ProductSummary[],
   deletedIds: string[] = getDeletedProductIds()
 ): { sections: HomepageSection[]; allProducts: ProductSummary[] } {
-  const eligibleCatalogue = sortProductsNewestFirst(
+  const eligibleCatalogue = shuffleCatalogueBalanced(
     deduplicateProducts(
       (completeCatalogue || []).filter((p) => isEligibleStorefrontProduct(p, deletedIds))
     )

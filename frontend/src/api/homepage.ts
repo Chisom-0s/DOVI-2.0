@@ -20,6 +20,7 @@ import {
   getDeletedProductIds,
   ensureCompleteHomepageCatalogue,
 } from '@/utils/catalogueEligibility';
+import { shuffleCatalogueBalanced } from '@/utils/catalogueShuffle';
 import type { HomepageData, HomepageBanner, HomepageSection, ProductSummary } from '@/types';
 
 const SEED_SECTIONS: HomepageSection[] = [
@@ -339,7 +340,7 @@ const CATALOGUE_POLL_INTERVAL_MS = 30 * 1000; // 30s lightweight freshness check
 const MIN_VISIBILITY_CHECK_INTERVAL_MS = 5 * 1000; // Throttle rapid tab-focus / visibility checks
 
 function filterAndEnrichEligible(list: ProductSummary[], deletedIds: string[]): ProductSummary[] {
-  return sortProductsNewestFirst(
+  return shuffleCatalogueBalanced(
     deduplicateProducts(
       (list || [])
         .filter((p) => isEligibleStorefrontProduct(p, deletedIds))
@@ -930,7 +931,7 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
   if (eligibleProducts.length === 0) return [];
 
   if (section.key === 'ALL_PRODUCTS' || section.id === 'sec-all-products') {
-    return sortProductsNewestFirst(eligibleProducts);
+    return shuffleCatalogueBalanced(eligibleProducts);
   }
 
   const mSections = listMerchandisingSections();
@@ -982,7 +983,7 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
           !p.created_at ||
           Date.now() - new Date(p.created_at).getTime() < 60 * 24 * 3600 * 1000
       );
-      candidates = sortProductsNewestFirst(candidates);
+      candidates = shuffleCatalogueBalanced(candidates);
       break;
     }
 
@@ -1019,7 +1020,8 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
     }
   }
 
-  // Deduplicate and preserve admin order when explicit orderedIds are configured
+  // Deduplicate and preserve explicit admin order when orderedIds are configured;
+  // apply balanced category shuffling to unpinned automatic candidates.
   if (orderedIds.length > 0) {
     const candidateMap = new Map(candidates.map((p) => [p.id, p]));
     const orderedCandidates: ProductSummary[] = [];
@@ -1030,8 +1032,10 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
         candidateMap.delete(id);
       }
     });
-    candidateMap.forEach((p) => orderedCandidates.push(p));
-    candidates = orderedCandidates;
+    const remainingUnpinned = shuffleCatalogueBalanced(Array.from(candidateMap.values()));
+    candidates = [...orderedCandidates, ...remainingUnpinned];
+  } else {
+    candidates = shuffleCatalogueBalanced(candidates);
   }
 
   // Never impose an arbitrary 24-item cap on homepage sections
