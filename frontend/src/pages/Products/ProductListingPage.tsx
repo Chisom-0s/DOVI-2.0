@@ -3,7 +3,7 @@ import { useSearchParams, useParams, useLocation } from 'react-router-dom';
 import { productsApi } from '@/api/products';
 import { getInstantCompleteCatalogue, subscribeToCatalogueAutoRefresh } from '@/api/homepage';
 import type { APIError, ProductSummary } from '@/types';
-import ProductCard from '@/components/product/ProductCard';
+import ProgressiveProductGrid from '@/components/home/ProgressiveProductGrid';
 import { SkeletonCard } from '@/components/common/Skeleton';
 import { NoInternetBanner } from '@/components/common/NoInternetBanner';
 
@@ -55,7 +55,7 @@ export default function ProductListingPage() {
   const [page, setPage] = useState<number>(1);
   const [isLoading, setIsLoading] = useState<boolean>(() => products.length === 0);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
-  const [hasMore, setHasMore] = useState<boolean>(true);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [categories, setCategories] = useState<CategoryItem[]>(() => getActiveStorefrontCategories());
   const [fetchError, setFetchError] = useState<APIError | null>(null);
 
@@ -659,11 +659,10 @@ export default function ProductListingPage() {
           </div>
         ) : products.length > 0 ? (
           <>
-            <div className="marketplace-product-grid">
-              {products.map(product => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
+            <ProgressiveProductGrid
+              products={products}
+              resetKey={`${categoryParam}|${subcategoryParam}|${sortParam}|${minPriceParam}|${maxPriceParam}|${minRatingParam}|${inStockParam}|${searchParam}|${campaignParam}`}
+            />
 
             {/* Continuous Loading Sentinel & Spinner */}
             <div ref={sentinelRef} style={{ width: '100%', height: '24px', margin: '24px 0 12px 0' }}>

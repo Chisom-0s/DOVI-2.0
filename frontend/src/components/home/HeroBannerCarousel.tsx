@@ -80,98 +80,7 @@ export const PROMOTIONAL_HERO_SLIDES: HeroSlide[] = [
 // Backward compatibility export
 export const STATIC_SLIDES = PROMOTIONAL_HERO_SLIDES;
 
-export default function HeroBannerCarousel() {
-  const [slides, setSlides] = useState<HeroSlide[]>(PROMOTIONAL_HERO_SLIDES);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
-  const touchStartX = useRef<number | null>(null);
-  const touchEndX = useRef<number | null>(null);
-
-  // Sync with homepage banners API (admin CMS driven with fallback)
-  useEffect(() => {
-    let isMounted = true;
-    homepageApi.getBanners().then((banners: HomepageBanner[]) => {
-      if (!isMounted) return;
-      if (Array.isArray(banners) && banners.length > 0) {
-        const active = banners
-          .filter((b) => b.is_active)
-          .sort((a, b) => a.display_order - b.display_order)
-          .map((b) => ({
-            id: b.id,
-            campaign_key: (b as any).campaign_key,
-            image_url: b.desktop_image_url || (b as any).image_url || '/images/hero/hero_launch_campaign.jpg',
-            title: b.title,
-            subtitle: b.subtitle,
-            cta_text: b.cta_text,
-            cta_url: b.cta_url || '/',
-            display_order: b.display_order,
-          }));
-        if (active.length > 0) {
-          setSlides(active);
-        }
-      }
-    }).catch(() => {
-      // Fallback remains PROMOTIONAL_HERO_SLIDES
-    });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Auto-slide logic (5 seconds per slide)
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (mediaQuery.matches || slides.length <= 1) return;
-
-    if (isPaused) {
-      const resumeTimer = setTimeout(() => {
-        setIsPaused(false);
-      }, 7000);
-      return () => clearTimeout(resumeTimer);
-    }
-
-    const timer = setInterval(() => {
-      setCurrentIndex((prev) => (prev >= slides.length - 1 ? 0 : prev + 1));
-    }, 5000);
-
-    return () => clearInterval(timer);
-  }, [isPaused, currentIndex, slides.length]);
-
-  const handleNext = () => {
-    setCurrentIndex((prev) => (prev >= slides.length - 1 ? 0 : prev + 1));
-    setIsPaused(true);
-  };
-
-  const handlePrev = () => {
-    setCurrentIndex((prev) => (prev <= 0 ? slides.length - 1 : prev - 1));
-    setIsPaused(true);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowLeft') handlePrev();
-    else if (e.key === 'ArrowRight') handleNext();
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.targetTouches[0].clientX;
-    setIsPaused(true);
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    touchEndX.current = e.targetTouches[0].clientX;
-  };
-
-  const handleTouchEnd = () => {
-    if (!touchStartX.current || !touchEndX.current) return;
-    const distance = touchStartX.current - touchEndX.current;
-    if (distance > 45) handleNext();
-    if (distance < -45) handlePrev();
-    touchStartX.current = null;
-    touchEndX.current = null;
-  };
-
-  const inlineStyles = `
+const HERO_INLINE_STYLES = `
     .hero-carousel-container {
       position: relative;
       width: 100%;
@@ -184,6 +93,7 @@ export default function HeroBannerCarousel() {
       outline: none;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
       border: 1px solid rgba(0, 0, 0, 0.06);
+      touch-action: pan-y;
     }
 
     @media (max-width: 1024px) {
@@ -243,8 +153,10 @@ export default function HeroBannerCarousel() {
       -webkit-user-drag: none;
     }
 
-    .hero-carousel-container:hover .hero-slide-wrapper.active .hero-slide-image {
-      transform: scale(1.015);
+    @media (hover: hover) {
+      .hero-carousel-container:hover .hero-slide-wrapper.active .hero-slide-image {
+        transform: scale(1.015);
+      }
     }
 
     /* Navigation Arrows */
@@ -255,7 +167,7 @@ export default function HeroBannerCarousel() {
       width: 44px;
       height: 44px;
       border-radius: 50%;
-      background-color: rgba(15, 23, 42, 0.65);
+      background-color: rgba(15, 23, 42, 0.72);
       color: #ffffff;
       font-size: 1.25rem;
       display: flex;
@@ -263,14 +175,12 @@ export default function HeroBannerCarousel() {
       justify-content: center;
       border: 1.5px solid rgba(255, 255, 255, 0.35);
       cursor: pointer;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      transition: background-color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
       z-index: 10;
       opacity: 0;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
     }
-    
+
     .hero-carousel-container:hover .hero-nav-btn,
     .hero-carousel-container:focus-within .hero-nav-btn {
       opacity: 1;
@@ -291,11 +201,9 @@ export default function HeroBannerCarousel() {
       display: flex;
       gap: 6px;
       z-index: 10;
-      background-color: rgba(15, 23, 42, 0.6);
+      background-color: rgba(15, 23, 42, 0.72);
       padding: 5px 10px;
       border-radius: 9999px;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.2);
     }
 
@@ -310,10 +218,136 @@ export default function HeroBannerCarousel() {
     }
   `;
 
+export default function HeroBannerCarousel() {
+  const [slides, setSlides] = useState<HeroSlide[]>(PROMOTIONAL_HERO_SLIDES);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isInViewport, setIsInViewport] = useState(true);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
+  const touchEndX = useRef<number | null>(null);
+  const touchEndY = useRef<number | null>(null);
+  const isTouchPausedRef = useRef(false);
+
+  // Sync with homepage banners API (admin CMS driven with fallback)
+  useEffect(() => {
+    let isMounted = true;
+    homepageApi.getBanners().then((banners: HomepageBanner[]) => {
+      if (!isMounted) return;
+      if (Array.isArray(banners) && banners.length > 0) {
+        const active = banners
+          .filter((b) => b.is_active)
+          .sort((a, b) => a.display_order - b.display_order)
+          .map((b) => ({
+            id: b.id,
+            campaign_key: (b as any).campaign_key,
+            image_url: b.desktop_image_url || (b as any).image_url || '/images/hero/hero_launch_campaign.jpg',
+            title: b.title,
+            subtitle: b.subtitle,
+            cta_text: b.cta_text,
+            cta_url: b.cta_url || '/',
+            display_order: b.display_order,
+          }));
+        if (active.length > 0) {
+          setSlides(active);
+        }
+      }
+    }).catch(() => {
+      // Fallback remains PROMOTIONAL_HERO_SLIDES
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Pause auto-slide whenever hero banner is scrolled off-screen so off-screen re-renders never happen during catalogue scrolling
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined' || !containerRef.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        setIsInViewport(Boolean(entries[0]?.isIntersecting));
+      },
+      { rootMargin: '50px 0px' }
+    );
+    observer.observe(containerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
+  // Auto-slide logic (5 seconds per slide — only while visible on screen)
+  useEffect(() => {
+    if (!isInViewport) return;
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (mediaQuery.matches || slides.length <= 1) return;
+
+    if (isPaused) {
+      const resumeTimer = setTimeout(() => {
+        setIsPaused(false);
+      }, 7000);
+      return () => clearTimeout(resumeTimer);
+    }
+
+    const timer = setInterval(() => {
+      if (isTouchPausedRef.current) return;
+      setCurrentIndex((prev) => (prev >= slides.length - 1 ? 0 : prev + 1));
+    }, 5000);
+
+    return () => clearInterval(timer);
+  }, [isPaused, isInViewport, slides.length]);
+
+  const handleNext = () => {
+    setCurrentIndex((prev) => (prev >= slides.length - 1 ? 0 : prev + 1));
+    setIsPaused(true);
+  };
+
+  const handlePrev = () => {
+    setCurrentIndex((prev) => (prev <= 0 ? slides.length - 1 : prev - 1));
+    setIsPaused(true);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowLeft') handlePrev();
+    else if (e.key === 'ArrowRight') handleNext();
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.targetTouches[0].clientX;
+    touchStartY.current = e.targetTouches[0].clientY;
+    touchEndX.current = null;
+    touchEndY.current = null;
+    isTouchPausedRef.current = true;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    touchEndX.current = e.targetTouches[0].clientX;
+    touchEndY.current = e.targetTouches[0].clientY;
+  };
+
+  const handleTouchEnd = () => {
+    isTouchPausedRef.current = false;
+    if (touchStartX.current !== null && touchEndX.current !== null) {
+      const dx = touchStartX.current - touchEndX.current;
+      const dy =
+        touchStartY.current !== null && touchEndY.current !== null
+          ? Math.abs(touchStartY.current - touchEndY.current)
+          : 0;
+      if (Math.abs(dx) > dy && Math.abs(dx) > 45) {
+        if (dx > 45) handleNext();
+        else if (dx < -45) handlePrev();
+      }
+    }
+    touchStartX.current = null;
+    touchStartY.current = null;
+    touchEndX.current = null;
+    touchEndY.current = null;
+  };
+
   if (slides.length === 0) return null;
 
   return (
     <div
+      ref={containerRef}
       className="hero-carousel-container"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -328,7 +362,7 @@ export default function HeroBannerCarousel() {
       aria-roledescription="carousel"
       aria-label="Promotional Campaigns Carousel"
     >
-      <style dangerouslySetInnerHTML={{ __html: inlineStyles }} />
+      <style dangerouslySetInnerHTML={{ __html: HERO_INLINE_STYLES }} />
 
       {/* Render promotional campaign slides directly with high-fidelity graphics */}
       {slides.map((slide, index) => {

@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useCart } from '@/contexts/CartContext';
@@ -79,6 +79,10 @@ function ProductCardBase({ product }: ProductCardProps) {
   const [isWishlistLoading, setIsWishlistLoading] = useState(false);
   const [isCartLoading, setIsCartLoading] = useState(false);
   const [hasExpiredLocally, setHasExpiredLocally] = useState(false);
+
+  const handleDiscountExpire = useCallback(() => {
+    setHasExpiredLocally(true);
+  }, []);
 
   const hasTimedDiscount = Boolean(product.discount_config?.end_time);
 
@@ -232,7 +236,7 @@ function ProductCardBase({ product }: ProductCardProps) {
           <ProductCardCountdown
             endTime={product.discount_config.end_time}
             isActiveFlag={product.discount_config.is_active !== false}
-            onExpire={() => setHasExpiredLocally(true)}
+            onExpire={handleDiscountExpire}
           />
         )}
 
