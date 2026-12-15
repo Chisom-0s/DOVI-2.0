@@ -1085,6 +1085,22 @@ h5, h6 { font-size: var(--text-base); }
   }
 }
 
+/* Collapse empty top row on mobile homepage when logo and auth buttons are hidden */
+@media (max-width: 767px) {
+  .site-header__container--home-guest .site-header__brand,
+  .site-header__container--home-guest .site-header__actions {
+    display: none;
+  }
+
+  .site-header__container--home-guest .site-header__search-container {
+    grid-row: 1;
+  }
+
+  .site-header__container--home-guest .site-header__categories-container {
+    grid-row: 2;
+  }
+}
+
 /* Main Content Area mobile bottom clearance for fixed BottomNav */
 @media (max-width: 767px) {
   .main-content-area {
