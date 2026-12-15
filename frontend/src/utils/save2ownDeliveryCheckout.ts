@@ -78,6 +78,45 @@ export function isSave2OwnGoalFullyFunded(goal: Partial<Save2OwnGoal> | null | u
   return target > 0 && confirmed >= target - 0.01;
 }
 
+export interface Save2OwnProductPricing {
+  quantity: number;
+  unitPrice: number;
+  productTotal: number; // Authoritative Total Product Amount = Unit Product Price × Selected Quantity
+}
+
+function roundMoney2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Single authoritative calculation for ANY Save2Own product & quantity:
+ *   Total Product Amount = Unit Product Price × Selected Quantity.
+ *
+ * When `target_amount` is present on the Save2Own goal, it already represents
+ * the locked total (Unit Price × Quantity). Deriving `unitPrice = target_amount / quantity`
+ * prevents double-multiplying an already-calculated product total by quantity a second time.
+ */
+export function resolveSave2OwnProductPricing(
+  goal: Partial<Save2OwnGoal> | null | undefined
+): Save2OwnProductPricing {
+  const rawQty = Number(goal?.quantity || 1);
+  const quantity = Number.isFinite(rawQty) && rawQty >= 1 ? Math.floor(rawQty) : 1;
+  const targetAmount = parseSave2OwnAmount(goal?.target_amount);
+
+  if (targetAmount > 0) {
+    const productTotal = roundMoney2(targetAmount);
+    const unitPrice = roundMoney2(productTotal / quantity);
+    return { quantity, unitPrice, productTotal };
+  }
+
+  const rawUnit = parseSave2OwnAmount(
+    goal?.variant?.price ?? goal?.product?.price ?? (goal?.product as any)?.base_price ?? 0
+  );
+  const unitPrice = roundMoney2(Math.max(0, rawUnit));
+  const productTotal = roundMoney2(unitPrice * quantity);
+  return { quantity, unitPrice, productTotal };
+}
+
 /**
  * Computes the delivery-only checkout financial summary for a completed Save2Own goal.
  * Guarantees:
@@ -89,12 +128,7 @@ export function computeSave2OwnDeliverySummary(
   goal: Partial<Save2OwnGoal> | null | undefined,
   deliveryFee: number | null
 ): Save2OwnDeliverySummary {
-  const qty = Math.max(1, Number(goal?.quantity || 1));
-  const unitPrice = parseSave2OwnAmount(
-    goal?.variant?.price ?? goal?.product?.price ?? (goal?.product as any)?.base_price ?? 0
-  );
-  const targetAmount = parseSave2OwnAmount(goal?.target_amount);
-  const productPricePaid = targetAmount > 0 ? targetAmount : unitPrice * qty;
+  const { productTotal: productPricePaid } = resolveSave2OwnProductPricing(goal);
   const savingsCompletedAmount = Math.max(
     parseSave2OwnAmount(goal?.confirmed_balance ?? goal?.saved_amount),
     productPricePaid
@@ -102,7 +136,7 @@ export function computeSave2OwnDeliverySummary(
   const isFullyFunded = isSave2OwnGoalFullyFunded(goal);
   const cleanDeliveryFee =
     deliveryFee !== null && Number.isFinite(deliveryFee) && deliveryFee >= 0
-      ? Math.round((deliveryFee + Number.EPSILON) * 100) / 100
+      ? roundMoney2(deliveryFee)
       : null;
 
   return {
@@ -119,13 +153,12 @@ export function computeSave2OwnDeliverySummary(
  * Builds a single synthetic CartItem from a Save2Own goal so existing DOVI delivery
  * calculation (`deliveryApi.calculateConsolidatedDelivery`) computes the exact
  * destination route fee without modifying the customer's regular shopping cart.
+ *
+ * Uses `resolveSave2OwnProductPricing(goal)` so `unit_price × quantity === line_total === target_amount`
+ * universally across every product and quantity without double-multiplication.
  */
 export function buildSave2OwnCartItem(goal: Save2OwnGoal): CartItem {
-  const qty = Math.max(1, Number(goal.quantity || 1));
-  const target = parseSave2OwnAmount(goal.target_amount);
-  const unitPrice =
-    parseSave2OwnAmount(goal.variant?.price ?? goal.product?.price ?? 0) ||
-    (target > 0 ? target / qty : 0);
+  const { quantity: qty, unitPrice, productTotal } = resolveSave2OwnProductPricing(goal);
 
   return {
     id: `s2o-item-${goal.id}`,
@@ -136,23 +169,30 @@ export function buildSave2OwnCartItem(goal: Save2OwnGoal): CartItem {
       ? {
           ...goal.product,
           price: String(unitPrice),
+          base_price: String(unitPrice),
         }
       : {
           id: String(goal.id),
           name: 'Save2Own Product',
           price: String(unitPrice),
+          base_price: String(unitPrice),
           primary_image_url: null,
           average_rating: 0,
           review_count: 0,
           stock_quantity: 1,
           status: 'ACTIVE',
         },
-    variant: goal.variant || null,
+    variant: goal.variant
+      ? {
+          ...goal.variant,
+          price: String(unitPrice),
+        }
+      : null,
     variant_name: goal.variant?.name,
     quantity: qty,
     unit_price: String(unitPrice),
     price: String(unitPrice),
-    line_total: String(Math.round((unitPrice * qty + Number.EPSILON) * 100) / 100),
+    line_total: String(productTotal),
     is_in_stock: true,
     image_url: goal.variant?.image_url || goal.product?.primary_image_url || undefined,
   };

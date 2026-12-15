@@ -211,7 +211,10 @@ export const checkoutApi = {
     const isSave2OwnDeliveryOnly = Boolean(
       payload.is_save2own_delivery_only && payload.save2own_goal_id
     );
-    const effectiveCartSnapshot = sanitizeCartSnapshot(payload.cart_snapshot);
+    // Preserve exact locked Save2Own unit_price & line_total (do not overwrite via live catalog pricing)
+    const effectiveCartSnapshot = isSave2OwnDeliveryOnly
+      ? payload.cart_snapshot || undefined
+      : sanitizeCartSnapshot(payload.cart_snapshot);
     const subtotalNum = isSave2OwnDeliveryOnly
       ? 0
       : calc
@@ -792,8 +795,11 @@ export const checkoutApi = {
         save2own_paid_product_amount: paidProductAmountStr,
         status: 'PENDING_PAYMENT',
         items: (overlay.cart_snapshot?.items || []).map((ci, idx) => {
-          const qty = Number(ci.quantity) || 1;
+          const qty = Math.max(1, Number(ci.quantity) || 1);
+          const rawLine = Number(ci.line_total);
           const unitPrice = Number(ci.unit_price || ci.price || 0);
+          const lineTotalNum =
+            Number.isFinite(rawLine) && rawLine > 0 ? rawLine : unitPrice * qty;
           return {
             id: ci.id || `s2o_oi_${idx}`,
             product: ci.product || {
@@ -809,7 +815,7 @@ export const checkoutApi = {
             variant: typeof ci.variant === 'object' ? ci.variant : null,
             quantity: qty,
             unit_price: String(unitPrice),
-            line_total: (unitPrice * qty).toFixed(2),
+            line_total: lineTotalNum.toFixed(2),
           };
         }),
         delivery_address: overlay.delivery_address || null,

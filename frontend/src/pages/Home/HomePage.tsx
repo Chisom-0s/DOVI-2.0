@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import HeroBannerCarousel from '@/components/home/HeroBannerCarousel';
 import ProductCard from '@/components/product/ProductCard';
+import ProgressiveProductGrid from '@/components/home/ProgressiveProductGrid';
 import DealsAndDiscountsSection from '@/components/home/DealsAndDiscountsSection';
 import TrendingNowCarousel from '@/components/home/TrendingNowCarousel';
 import { homepageApi, getCachedHomepageSections, subscribeToCatalogueAutoRefresh } from '@/api/homepage';
@@ -165,6 +166,10 @@ export default function HomePage() {
           inFlightLoad = null;
           if (isMounted) {
             setIsLoading(false);
+            if (typeof window !== 'undefined') {
+              (window as any).__DOVI_HOMEPAGE_READY__ = true;
+              window.dispatchEvent(new CustomEvent('dovi-homepage-ready'));
+            }
           }
         }
       })();
@@ -321,11 +326,10 @@ export default function HomePage() {
     }
 
     return (
-      <div className="marketplace-product-grid">
-        {products.map((p) => (
-          <ProductCard key={p.id} product={p} />
-        ))}
-      </div>
+      <ProgressiveProductGrid
+        products={products}
+        resetKey={slot.key}
+      />
     );
   };
 

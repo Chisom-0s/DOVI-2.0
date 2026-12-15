@@ -7,7 +7,6 @@ interface TrendingNowCarouselProps {
 }
 
 export default function TrendingNowCarousel({ products }: TrendingNowCarouselProps) {
-  const [isPaused, setIsPaused] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [showArrows, setShowArrows] = useState(false);
 
@@ -15,11 +14,17 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
   const trackRef = useRef<HTMLDivElement>(null);
   const firstSetRef = useRef<HTMLDivElement>(null);
 
-  // Position and timing refs for requestAnimationFrame
+  // Position, visibility and interaction refs for zero-rerender requestAnimationFrame loop
   const currentXRef = useRef(0);
   const singleSetWidthRef = useRef(0);
   const lastTimeRef = useRef<number | null>(null);
   const animFrameIdRef = useRef<number | null>(null);
+  const isPausedRef = useRef(false);
+  const isDraggingRef = useRef(false);
+  const isInViewportRef = useRef(true);
+  const isDocumentVisibleRef = useRef(
+    typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'
+  );
 
   // Drag interaction refs
   const isPointerDownRef = useRef(false);
@@ -83,13 +88,29 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
     };
   }, [measureSetWidth, baseProducts]);
 
-  // Continuous smooth sliding animation loop
+  // Continuous smooth sliding animation loop — automatically pauses when scrolled off-screen or hidden
   useEffect(() => {
     if (baseProducts.length === 0) return;
 
     const SPEED_PIXELS_PER_SEC = 35; // Comfortable, continuous sliding speed (~35px/s)
 
+    const stopLoop = () => {
+      if (animFrameIdRef.current !== null) {
+        cancelAnimationFrame(animFrameIdRef.current);
+        animFrameIdRef.current = null;
+      }
+      lastTimeRef.current = null;
+      if (trackRef.current) {
+        trackRef.current.style.willChange = 'auto';
+      }
+    };
+
     const step = (timestamp: number) => {
+      if (!isInViewportRef.current || !isDocumentVisibleRef.current) {
+        stopLoop();
+        return;
+      }
+
       if (lastTimeRef.current === null) {
         lastTimeRef.current = timestamp;
       }
@@ -98,7 +119,7 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
 
       const singleSetWidth = singleSetWidthRef.current;
 
-      if (!isPaused && !isDragging && !prefersReducedMotionRef.current && singleSetWidth > 0) {
+      if (!isPausedRef.current && !isDraggingRef.current && !prefersReducedMotionRef.current && singleSetWidth > 0) {
         currentXRef.current += SPEED_PIXELS_PER_SEC * dt;
 
         // Seamless wrap when end of set is reached
@@ -114,16 +135,56 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
       animFrameIdRef.current = requestAnimationFrame(step);
     };
 
-    animFrameIdRef.current = requestAnimationFrame(step);
+    const startLoop = () => {
+      if (animFrameIdRef.current !== null) return;
+      if (!isInViewportRef.current || !isDocumentVisibleRef.current) return;
+      if (trackRef.current) {
+        trackRef.current.style.willChange = 'transform';
+      }
+      lastTimeRef.current = null;
+      animFrameIdRef.current = requestAnimationFrame(step);
+    };
 
-    return () => {
-      if (animFrameIdRef.current) {
-        cancelAnimationFrame(animFrameIdRef.current);
+    let intersectionObserver: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined' && containerRef.current) {
+      intersectionObserver = new IntersectionObserver(
+        (entries) => {
+          const visible = Boolean(entries[0]?.isIntersecting);
+          isInViewportRef.current = visible;
+          if (visible && isDocumentVisibleRef.current) {
+            startLoop();
+          } else {
+            stopLoop();
+          }
+        },
+        { rootMargin: '120px 0px' }
+      );
+      intersectionObserver.observe(containerRef.current);
+    }
+
+    const handleVisibilityChange = () => {
+      isDocumentVisibleRef.current = document.visibilityState !== 'hidden';
+      if (isDocumentVisibleRef.current && isInViewportRef.current) {
+        startLoop();
+      } else {
+        stopLoop();
       }
     };
-  }, [isPaused, isDragging, baseProducts]);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  // Pointer Down (Mouse & Touch unified)
+    startLoop();
+
+    return () => {
+      stopLoop();
+      if (intersectionObserver) intersectionObserver.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (resumeTimeoutRef.current) {
+        clearTimeout(resumeTimeoutRef.current);
+      }
+    };
+  }, [baseProducts]);
+
+  // Pointer Down (Mouse & Touch unified) — uses refs so vertical scroll touches trigger zero React re-renders
   const handlePointerDown = (e: any) => {
     // Only respond to main button on mouse
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -138,7 +199,7 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
     startXRef.current = e.clientX;
     startYRef.current = e.clientY;
     dragStartXRef.current = currentXRef.current;
-    setIsPaused(true);
+    isPausedRef.current = true;
   };
 
   // Pointer Move
@@ -152,17 +213,18 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
     if (isHorizontalGestureRef.current === null) {
       if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
         if (Math.abs(dy) > Math.abs(dx)) {
-          // Vertical page scroll detected: release pointer control so page scrolls naturally
+          // Vertical page scroll detected: release pointer control immediately with zero re-renders
           isHorizontalGestureRef.current = false;
           isPointerDownRef.current = false;
-          setIsDragging(false);
+          isDraggingRef.current = false;
           resumeTimeoutRef.current = setTimeout(() => {
-            setIsPaused(false);
+            isPausedRef.current = false;
           }, 1000);
           return;
         } else {
           // Horizontal gesture confirmed
           isHorizontalGestureRef.current = true;
+          isDraggingRef.current = true;
           setIsDragging(true);
         }
       } else {
@@ -199,17 +261,20 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
 
   // Pointer Up / Cancel
   const handlePointerEnd = () => {
-    if (!isPointerDownRef.current && !isDragging) return;
+    if (!isPointerDownRef.current && !isDraggingRef.current) return;
 
     isPointerDownRef.current = false;
-    setIsDragging(false);
+    if (isDraggingRef.current) {
+      isDraggingRef.current = false;
+      setIsDragging(false);
+    }
 
     // Schedule smooth resumption of auto-scroll
     if (resumeTimeoutRef.current) {
       clearTimeout(resumeTimeoutRef.current);
     }
     resumeTimeoutRef.current = setTimeout(() => {
-      setIsPaused(false);
+      isPausedRef.current = false;
       hasMovedRef.current = false;
     }, 2000);
   };
@@ -224,7 +289,7 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
 
   // Nudge left / right manually (Desktop arrows)
   const handleNudge = (direction: 'left' | 'right') => {
-    setIsPaused(true);
+    isPausedRef.current = true;
     const CARD_STEP = 246; // card width (230px) + gap (16px)
     const singleSetWidth = singleSetWidthRef.current || 1000;
 
@@ -248,7 +313,7 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
 
     if (resumeTimeoutRef.current) clearTimeout(resumeTimeoutRef.current);
     resumeTimeoutRef.current = setTimeout(() => {
-      setIsPaused(false);
+      isPausedRef.current = false;
     }, 2500);
   };
 
@@ -259,17 +324,17 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
       ref={containerRef}
       className="trending-now-carousel-container"
       onMouseEnter={() => {
-        setIsPaused(true);
+        isPausedRef.current = true;
         setShowArrows(true);
       }}
       onMouseLeave={() => {
-        if (!isPointerDownRef.current && !isDragging) {
-          setIsPaused(false);
+        if (!isPointerDownRef.current && !isDraggingRef.current) {
+          isPausedRef.current = false;
         }
         setShowArrows(false);
       }}
-      onFocusCapture={() => setIsPaused(true)}
-      onBlurCapture={() => setIsPaused(false)}
+      onFocusCapture={() => { isPausedRef.current = true; }}
+      onBlurCapture={() => { isPausedRef.current = false; }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
@@ -294,7 +359,6 @@ export default function TrendingNowCarousel({ products }: TrendingNowCarouselPro
           display: 'flex',
           gap: '16px',
           width: 'max-content',
-          willChange: 'transform',
         }}
       >
         {/* Set 1: Primary set (accessible to screen readers) */}

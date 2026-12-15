@@ -1,31 +1,103 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
-interface DoviSplashScreenProps {
+export const MIN_SPLASH_DURATION_MS = 5000;
+export const SPLASH_FADE_MS = 500;
+export const MAX_SPLASH_WAIT_MS = 12000;
+
+export interface DoviSplashScreenProps {
   onComplete: () => void;
+  /**
+   * Indicates whether the initial route / homepage content underneath is ready.
+   * Splash stays visible for at least MIN_SPLASH_DURATION_MS (5 seconds), and
+   * continues displaying until isReady becomes true (up to MAX_SPLASH_WAIT_MS).
+   */
+  isReady?: boolean;
 }
 
-export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) {
+const SPLASH_INLINE_STYLES = `
+    @keyframes doviDotBounce {
+      0%, 80%, 100% { transform: scale(0.4); opacity: 0.4; }
+      40% { transform: scale(1); opacity: 1; }
+    }
+    .dovi-dot-loader {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 36px;
+      height: 20px;
+    }
+    .dovi-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background-color: var(--color-primary, #ff7a00);
+      animation: doviDotBounce 1.4s infinite ease-in-out both;
+    }
+    .dovi-dot:nth-child(1) { animation-delay: -0.32s; }
+    .dovi-dot:nth-child(2) { animation-delay: -0.16s; background-color: var(--color-success, #27ae60); }
+    .dovi-dot:nth-child(3) { animation-delay: 0s; }
+  `;
+
+export default function DoviSplashScreen({
+  onComplete,
+  isReady = true,
+}: DoviSplashScreenProps) {
   const [isAnimated, setIsAnimated] = useState(false);
+  const [minDurationElapsed, setMinDurationElapsed] = useState(false);
+  const [safetyTimeoutElapsed, setSafetyTimeoutElapsed] = useState(false);
   const [isFadingOut, setIsFadingOut] = useState(false);
 
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const hasStartedExitRef = useRef(false);
+  const hasCompletedRef = useRef(false);
+
+  // Run launch timers strictly once on mount so parent re-renders NEVER restart the 5-second minimum timer.
   useEffect(() => {
-    // 1. Logo animations trigger shortly after mounting
+    // 1. Logo entrance animation shortly after mount
     const animTimer = setTimeout(() => {
       setIsAnimated(true);
     }, 100);
 
-    // 2. Splash screen duration
-    const fadeTimer = setTimeout(() => { setIsFadingOut(true); }, 1000);
+    // 2. Enforce strict minimum 5-second display duration
+    const minDurationTimer = setTimeout(() => {
+      setMinDurationElapsed(true);
+    }, MIN_SPLASH_DURATION_MS);
 
-    // 3. Complete callback triggers after fade-out transition concludes (500ms transition)
-    const completeTimer = setTimeout(() => { onComplete(); }, 1400);
+    // 3. Safety ceiling so slow/offline networks never trap the user indefinitely
+    const safetyTimer = setTimeout(() => {
+      setSafetyTimeoutElapsed(true);
+    }, MAX_SPLASH_WAIT_MS);
 
     return () => {
       clearTimeout(animTimer);
-      clearTimeout(fadeTimer);
+      clearTimeout(minDurationTimer);
+      clearTimeout(safetyTimer);
+    };
+  }, []);
+
+  // Begin smooth fade-out ONLY after >= 5 seconds have elapsed AND the application is ready
+  useEffect(() => {
+    if (!minDurationElapsed) return;
+    if (!isReady && !safetyTimeoutElapsed) return;
+    if (hasStartedExitRef.current) return;
+
+    hasStartedExitRef.current = true;
+    setIsFadingOut(true);
+
+    const completeTimer = setTimeout(() => {
+      if (!hasCompletedRef.current) {
+        hasCompletedRef.current = true;
+        onCompleteRef.current();
+      }
+    }, SPLASH_FADE_MS);
+
+    return () => {
       clearTimeout(completeTimer);
     };
-  }, [onComplete]);
+  }, [minDurationElapsed, isReady, safetyTimeoutElapsed]);
 
   // Centered single-column layout keeping elements grouped and visible on all mobile viewports
   const containerStyles: React.CSSProperties = {
@@ -45,7 +117,7 @@ export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) 
     justifyContent: 'center', // Center group vertically
     zIndex: 999999, // Ensure it covers everything
     overflow: 'hidden',
-    transition: 'opacity 500ms ease-in-out',
+    transition: `opacity ${SPLASH_FADE_MS}ms ease-in-out`,
     opacity: isFadingOut ? 0 : 1,
     pointerEvents: isFadingOut ? 'none' : 'auto',
     padding: 0,
@@ -85,35 +157,9 @@ export default function DoviSplashScreen({ onComplete }: DoviSplashScreenProps) 
     opacity: isAnimated ? 1 : 0,
   };
 
-  // Embed CSS keyframes dynamically in JSX for self-contained Sequential Dot Bounce
-  const inlineStyles = `
-    @keyframes doviDotBounce {
-      0%, 80%, 100% { transform: scale(0.4); opacity: 0.4; }
-      40% { transform: scale(1); opacity: 1; }
-    }
-    .dovi-dot-loader {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      margin-top: 36px;
-      height: 20px;
-    }
-    .dovi-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background-color: var(--color-primary, #ff7a00);
-      animation: doviDotBounce 1.4s infinite ease-in-out both;
-    }
-    .dovi-dot:nth-child(1) { animation-delay: -0.32s; }
-    .dovi-dot:nth-child(2) { animation-delay: -0.16s; background-color: var(--color-success, #27ae60); }
-    .dovi-dot:nth-child(3) { animation-delay: 0s; }
-  `;
-
   return (
-    <div style={{ ...containerStyles, cursor: 'pointer' }} onClick={onComplete}>
-      <style dangerouslySetInnerHTML={{ __html: inlineStyles }} />
+    <div style={containerStyles} role="status" aria-label="Loading DOVI">
+      <style dangerouslySetInnerHTML={{ __html: SPLASH_INLINE_STYLES }} />
 
       <div style={centerSectionStyles}>
         {/* Middle Area: Official Dovi Dove Logo */}

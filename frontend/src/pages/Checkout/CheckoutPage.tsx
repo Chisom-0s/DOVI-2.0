@@ -1307,7 +1307,11 @@ export default function CheckoutPage() {
                     </div>
                   </div>
                   <div style={{ fontSize: '13px', fontWeight: 800, color: '#1e293b' }}>
-                    {formatCurrency(Number(item.unit_price || 0) * (item.quantity || 1))}
+                    {formatCurrency(
+                      item.line_total !== undefined && item.line_total !== null && Number(item.line_total) > 0
+                        ? Number(item.line_total)
+                        : Number(item.unit_price || 0) * (item.quantity || 1)
+                    )}
                   </div>
                 </div>
               ))}

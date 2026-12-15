@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Toaster } from 'react-hot-toast';
 import '@/utils/toastDedupe';
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -24,6 +24,30 @@ export default function App() {
     return false;
   });
 
+  const [isAppReady, setIsAppReady] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    // On the homepage, wait until initial homepage catalogue hydration settles
+    // so the splash screen never transitions to an incomplete or blank screen.
+    const isHomeRoute = window.location.pathname === '/' || window.location.pathname === '';
+    if (!isHomeRoute) return true;
+    return Boolean((window as any).__DOVI_HOMEPAGE_READY__);
+  });
+
+  useEffect(() => {
+    if (!showSplash || isAppReady || typeof window === 'undefined') return;
+    if ((window as any).__DOVI_HOMEPAGE_READY__) {
+      setIsAppReady(true);
+      return;
+    }
+    const handleHomepageReady = () => {
+      setIsAppReady(true);
+    };
+    window.addEventListener('dovi-homepage-ready', handleHomepageReady);
+    return () => {
+      window.removeEventListener('dovi-homepage-ready', handleHomepageReady);
+    };
+  }, [showSplash, isAppReady]);
+
   const handleSplashComplete = useCallback(() => {
     try {
       sessionStorage.setItem('dovi_splash_shown', 'true');
@@ -40,7 +64,10 @@ export default function App() {
           <CartProvider>
             <GiveawayProvider>
             {showSplash && (
-              <DoviSplashScreen onComplete={handleSplashComplete} />
+              <DoviSplashScreen
+                onComplete={handleSplashComplete}
+                isReady={isAppReady}
+              />
             )}
             <AppRouter />
             <SmartsuppChat />

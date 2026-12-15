@@ -89,6 +89,12 @@ export function normalizeGoal(raw: any): Save2OwnGoal {
 
   const targetAmount = raw.target_amount?.toString() || '0';
   const targetNum = parseFloat(targetAmount) || 0;
+  const rawQty = Math.max(1, Math.floor(Number(raw.quantity || 1)));
+  // Derive authoritative per-unit fallback from target_amount / quantity (never assign full multi-qty target_amount as unit price)
+  const derivedUnitPriceStr =
+    targetNum > 0
+      ? String(Math.round((targetNum / rawQty + Number.EPSILON) * 100) / 100)
+      : '0';
 
   // Safely construct product summary if raw.product is missing or partial
   const rawProduct = raw.product || {};
@@ -105,23 +111,27 @@ export function normalizeGoal(raw: any): Save2OwnGoal {
     '';
   const productName = rawProduct.name || raw.product_name || 'Selected Goal Item';
   const productImg = rawProduct.primary_image_url || raw.product_image || null;
+  const productUnitPriceStr =
+    rawProduct.base_price?.toString() ||
+    rawProduct.price?.toString() ||
+    derivedUnitPriceStr;
 
   const product: ProductSummary = createStubProduct(
     productId,
     productName,
-    rawProduct.base_price || targetAmount,
+    productUnitPriceStr,
     productImg,
     vendorName
   );
 
-  // Safely construct variant
+  // Safely construct variant (price is always per-unit, never the multi-quantity target_amount)
   let variant: ProductVariant | null = null;
   if (raw.variant && typeof raw.variant === 'object') {
     variant = {
       id: raw.variant.id || '',
       name: raw.variant.name || raw.variant_name || '',
       sku: raw.variant.sku || '',
-      price: raw.variant.price?.toString() || targetAmount,
+      price: raw.variant.price?.toString() || productUnitPriceStr,
       stock_quantity: raw.variant.stock_quantity ?? 1,
       attributes: raw.variant.attributes || {},
       image_url: raw.variant.image_url || null,
@@ -131,7 +141,7 @@ export function normalizeGoal(raw: any): Save2OwnGoal {
       id: typeof raw.variant === 'string' ? raw.variant : '',
       name: raw.variant_name,
       sku: '',
-      price: targetAmount,
+      price: productUnitPriceStr,
       stock_quantity: 1,
       attributes: {},
       image_url: null,

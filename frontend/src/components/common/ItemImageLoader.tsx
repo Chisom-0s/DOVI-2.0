@@ -96,28 +96,18 @@ export const ItemImageLoader = memo(function ItemImageLoader({
 
   return (
     <div className={`item-image-loader-container ${className}`} style={containerStyles}>
-      {/* Neutral Skeleton Pulse Shimmer Placeholder — unmounted once loaded so zero hidden GPU animations persist */}
+      {/* Static neutral placeholder while lazy image loads — avoids hundreds of concurrent off-screen CSS animations */}
       {isLoading && !hasError && (
         <div
+          aria-hidden="true"
           style={{
             position: 'absolute',
             inset: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
             backgroundColor: '#f1f5f9',
-            padding: '16px',
             zIndex: 1,
             pointerEvents: 'none',
           }}
-        >
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-            <div className="dovi-neutral-pulse" style={{ animationDelay: '0s' }} />
-            <div className="dovi-neutral-pulse" style={{ animationDelay: '0.2s' }} />
-            <div className="dovi-neutral-pulse" style={{ animationDelay: '0.4s' }} />
-          </div>
-        </div>
+        />
       )}
 
       {/* Target Product / Item Image */}
