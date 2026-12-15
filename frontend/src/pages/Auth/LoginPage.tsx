@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { ApiErrorMessage, FieldError } from '@/components/common/ApiErrorMessage';
 import type { APIError } from '@/types';
 import GoogleAuthButton from '@/components/auth/GoogleAuthButton';
+import { GetAppAuthSection } from '@/components/common/GetAppButton';
 
 // ============================================================
 // LoginPage
@@ -145,6 +146,8 @@ export default function LoginPage() {
             Create one
           </Link>
         </p>
+
+        <GetAppAuthSection caption="Install DOVI on your device for instant one-tap access." />
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { CSSProperties } from 'react';
+import { GetAppButton } from '@/components/common/GetAppButton';
 
 export default function MarketplaceFooter() {
   return (
@@ -13,6 +14,10 @@ export default function MarketplaceFooter() {
           <p style={taglineStyles}>
             Shop Smart. Feel Good. Verified products, Save2Own zero-interest installments, and direct nationwide delivery.
           </p>
+          <GetAppButton
+            variant="compact"
+            style={{ marginTop: '4px', alignSelf: 'flex-start' }}
+          />
         </div>
 
         <div style={linksGridStyles}>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { authApi } from '@/api/auth';
+import { GetAppCard } from '@/components/common/GetAppButton';
 
 export default function ProfilePage() {
   const { user, refreshUser } = useAuth();
@@ -148,6 +149,13 @@ export default function ProfilePage() {
           </button>
         </form>
       </div>
+
+      {/* Accessible App Installation Card for Profile Visitors */}
+      <GetAppCard
+        density="standard"
+        title="Install the DOVI App"
+        subtitle="Add DOVI to your device for quicker access to your profile, orders, and notifications."
+      />
     </div>
   );
 }

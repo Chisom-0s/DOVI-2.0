@@ -10,6 +10,7 @@ import type { Save2OwnGoalSummary } from '@/types';
 import { formatPrice } from '@/utils/currency';
 import type { OrderSummary, Notification } from '@/types';
 import { Skeleton } from '@/components/common/Skeleton';
+import { GetAppCard } from '@/components/common/GetAppButton';
 
 export default function DashboardOverviewPage() {
   const { user } = useAuth();
@@ -83,6 +84,9 @@ export default function DashboardOverviewPage() {
           <span>WhatsApp Support</span>
         </a>
       </div>
+
+      {/* Priority High-Visibility PWA App Installation Card */}
+      <GetAppCard density="prominent" />
 
       <div style={gridStyles}>
         {/* Active Save2Own Goal Card */}

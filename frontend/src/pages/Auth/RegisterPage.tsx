@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { ApiErrorMessage, FieldError } from '@/components/common/ApiErrorMessage';
 import type { APIError } from '@/types';
 import GoogleAuthButton from '@/components/auth/GoogleAuthButton';
+import { GetAppAuthSection } from '@/components/common/GetAppButton';
 
 // ============================================================
 // RegisterPage
@@ -200,6 +201,8 @@ export default function RegisterPage() {
           Already have an account?{' '}
           <Link to="/login" className="auth-card__link">Sign in</Link>
         </p>
+
+        <GetAppAuthSection caption="You can also install DOVI as an app right on your home screen." />
       </div>
     </div>
   );

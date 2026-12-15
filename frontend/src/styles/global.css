@@ -1784,3 +1784,399 @@ html, body {
     right: 16px !important;
   }
 }
+
+/* ==========================================================
+   DOVI "Get App" PWA Installation Button, Cards & Guide Modal
+   ========================================================== */
+.dovi-get-app-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ff7a00 0%, #f97316 54%, #27ae60 100%);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 4px 14px rgba(255, 122, 0, 0.26),
+    0 2px 6px rgba(39, 174, 96, 0.16);
+  transition: transform 160ms ease, box-shadow 180ms ease, filter 180ms ease, opacity 160ms ease;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.dovi-get-app-btn--prominent {
+  min-height: 46px;
+  padding: 12px 24px;
+  font-size: 14.5px;
+  border-radius: 15px;
+  gap: 10px;
+}
+
+.dovi-get-app-btn--default {
+  min-height: 44px;
+  padding: 10px 20px;
+  font-size: 14px;
+  border-radius: 14px;
+}
+
+.dovi-get-app-btn--compact {
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  border-radius: 12px;
+  gap: 7px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 8px rgba(255, 122, 0, 0.22);
+}
+
+.dovi-get-app-btn--full {
+  width: 100%;
+}
+
+.dovi-get-app-btn__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dovi-get-app-btn__label {
+  display: inline-block;
+}
+
+@media (hover: hover) {
+  .dovi-get-app-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(1.04);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.34),
+      0 7px 18px rgba(255, 122, 0, 0.32),
+      0 3px 10px rgba(39, 174, 96, 0.22);
+  }
+}
+
+.dovi-get-app-btn:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(0.97);
+}
+
+.dovi-get-app-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.dovi-get-app-btn:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.dovi-get-app-installed-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 16px;
+  border-radius: 14px;
+  background-color: rgba(39, 174, 96, 0.12);
+  border: 1px solid rgba(39, 174, 96, 0.32);
+  color: #15803d;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dovi-get-app-installed-badge--compact {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 12px;
+}
+
+/* Dashboard & Profile Branded Installation Card */
+.dovi-get-app-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff7ed 0%, #ffffff 55%, #f0fdf4 100%);
+  border: 1px solid #fed7aa;
+  box-shadow: 0 4px 16px rgba(255, 122, 0, 0.08);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.dovi-get-app-card--standard {
+  padding: 15px 18px;
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.dovi-get-app-card__content {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.dovi-get-app-card__icon-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  background-color: #ffffff;
+  border: 1px solid rgba(255, 122, 0, 0.2);
+  box-shadow: 0 3px 10px rgba(255, 122, 0, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.dovi-get-app-card__logo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dovi-get-app-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dovi-get-app-card__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #ea580c;
+}
+
+.dovi-get-app-card__title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #111827;
+  line-height: 1.3;
+}
+
+.dovi-get-app-card__subtitle {
+  margin: 2px 0 0 0;
+  font-size: 12.5px;
+  color: #4b5563;
+  line-height: 1.45;
+}
+
+.dovi-get-app-card__action {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+  .dovi-get-app-card {
+    padding: 16px;
+    gap: 14px;
+  }
+  .dovi-get-app-card__action {
+    width: 100%;
+  }
+  .dovi-get-app-card__action .dovi-get-app-btn {
+    width: 100%;
+  }
+}
+
+/* Auth Page Separated Installation Strip */
+.dovi-auth-get-app {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.dovi-auth-get-app__caption {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+/* Product Detail Unobtrusive Secondary Strip */
+.dovi-pdp-get-app-strip {
+  margin-top: 20px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fffaf5 0%, #ffffff 60%, #f6fef9 100%);
+  border: 1px solid #e5e7eb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* Shared PWA Installation Guide Modal (iOS Safari + Manual Fallback) */
+.dovi-pwa-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.55);
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+}
+
+.dovi-pwa-modal-card {
+  width: 100%;
+  max-width: 420px;
+  background-color: #ffffff;
+  border-radius: 20px;
+  padding: 22px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);
+  border: 1px solid rgba(255, 122, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.dovi-pwa-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dovi-pwa-modal-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid #e5e7eb;
+  flex-shrink: 0;
+}
+
+.dovi-pwa-modal-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  color: #111827;
+  line-height: 1.25;
+}
+
+.dovi-pwa-modal-brand {
+  margin: 2px 0 0 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.dovi-pwa-modal-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
+  background-color: #f9fafb;
+  color: #4b5563;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dovi-pwa-modal-close:hover {
+  background-color: #f3f4f6;
+  color: #111827;
+}
+
+.dovi-pwa-modal-intro {
+  margin: 0;
+  font-size: 13.5px;
+  color: #374151;
+  line-height: 1.5;
+}
+
+.dovi-pwa-steps-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dovi-pwa-step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.dovi-pwa-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #ff7a00 0%, #27ae60 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.dovi-pwa-step-text {
+  font-size: 13px;
+  color: #1f2937;
+  line-height: 1.45;
+}
+
+.dovi-pwa-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+.dovi-pwa-modal-done-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  border: none;
+  background: linear-gradient(135deg, #ff7a00 0%, #f97316 54%, #27ae60 100%);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}

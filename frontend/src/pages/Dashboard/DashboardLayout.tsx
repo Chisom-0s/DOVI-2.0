@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { GetAppButton } from '@/components/common/GetAppButton';
 
 interface NavItem {
   label: string;
@@ -224,6 +225,12 @@ export default function DashboardLayout() {
             </Link>
           );
         })}
+
+        <GetAppButton
+          variant="compact"
+          onActionComplete={() => setIsMobileMenuOpen(false)}
+          style={{ margin: '10px 14px 4px 14px', width: 'calc(100% - 28px)' }}
+        />
 
         <div style={{ padding: '8px 0', borderTop: '1px solid #f0f0f0', marginTop: '8px' }}>
           <button

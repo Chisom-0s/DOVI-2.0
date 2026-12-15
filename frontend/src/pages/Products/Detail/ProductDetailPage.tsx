@@ -16,6 +16,7 @@ import VariantSelector from '@/components/product/VariantSelector';
 import ProductDescription from '@/components/product/ProductDescription';
 import ShareButtons from '@/components/product/ShareButtons';
 import ProductRow from '@/components/product/ProductRow';
+import { GetAppProductStrip } from '@/components/common/GetAppButton';
 import { Skeleton } from '@/components/common/Skeleton';
 import { formatPrice } from '@/utils/currency';
 import { NoInternetBanner } from '@/components/common/NoInternetBanner';
@@ -497,6 +498,9 @@ export default function ProductDetailPage() {
         <h2 style={descriptionHeadingStyles}>Product Description</h2>
         <ProductDescription description={product.description} />
       </div>
+
+      {/* Unobtrusive Secondary App Install Strip (below product description) */}
+      <GetAppProductStrip />
 
       {/* Related Category Recommendations Carousel */}
       <div style={{ marginTop: 'var(--space-8)' }}>

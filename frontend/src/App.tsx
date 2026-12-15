@@ -5,6 +5,7 @@ import { CartProvider } from '@/contexts/CartContext';
 import { GiveawayProvider } from '@/contexts/GiveawayContext';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { PromptEngineProvider } from '@/contexts/PromptEngineContext';
+import { PWAInstallProvider } from '@/contexts/PWAInstallContext';
 import AppRouter from '@/router';
 import SmartsuppChat from '@/components/common/SmartsuppChat';
 
@@ -19,28 +20,30 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <PromptEngineProvider>
-          <CartProvider>
-            <GiveawayProvider>
-            <AppRouter />
-            <SmartsuppChat />
-            <Toaster
-              position="top-right"
-              gutter={8}
-              toastOptions={{
-                duration: 3500,
-                style: {
-                  fontSize: '0.875rem',
-                  fontFamily: 'var(--font-sans)',
-                  maxWidth: '380px',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-                },
-                error: {
-                  duration: 3500,
-                },
-              }}
-            />
-          </GiveawayProvider>
-          </CartProvider>
+          <PWAInstallProvider>
+            <CartProvider>
+              <GiveawayProvider>
+                <AppRouter />
+                <SmartsuppChat />
+                <Toaster
+                  position="top-right"
+                  gutter={8}
+                  toastOptions={{
+                    duration: 3500,
+                    style: {
+                      fontSize: '0.875rem',
+                      fontFamily: 'var(--font-sans)',
+                      maxWidth: '380px',
+                      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+                    },
+                    error: {
+                      duration: 3500,
+                    },
+                  }}
+                />
+              </GiveawayProvider>
+            </CartProvider>
+          </PWAInstallProvider>
         </PromptEngineProvider>
       </AuthProvider>
     </ErrorBoundary>

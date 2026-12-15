@@ -3,6 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCart } from '@/contexts/CartContext';
 import SearchBar from '@/components/home/SearchBar';
+import { GetAppButton } from '@/components/common/GetAppButton';
 import { notificationsApi } from '@/api/notifications';
 import type { Notification } from '@/types';
 import {
@@ -414,6 +415,12 @@ export default function Header() {
                       Merchant Hub
                     </Link>
                   )}
+                  <GetAppButton
+                    variant="compact"
+                    fullWidth
+                    onActionComplete={() => setIsAccountOpen(false)}
+                    style={{ margin: '6px 0 2px 0' }}
+                  />
                   <div style={{ borderTop: '1px solid var(--color-border)', marginTop: '4px', paddingTop: '4px' }}>
                     <button type="button" onClick={handleLogout} style={accountLogoutBtnStyles} role="menuitem">
                       Log Out
