@@ -191,14 +191,15 @@ export default function Header() {
     user?.profile?.vendor_status === 'APPROVED' ||
     user?.profile?.vendor_status === 'PENDING';
 
-  const isHomeGuest = isHomeRoute && !isAuthenticated;
+  const hideBrandAndAuth = isHomeOrMarketplace;
+  const isCompactTopGuest = hideBrandAndAuth && !isAuthenticated;
 
   return (
     <header className="site-header">
-      <div className={`container site-header__container ${isHomeGuest ? 'site-header__container--home-guest' : ''}`}>
-        {/* Brand Logo (hidden on Home page) + Desktop Primary Nav Links (Row 1, Col 1) */}
+      <div className={`container site-header__container ${isCompactTopGuest ? 'site-header__container--home-guest' : ''}`}>
+        {/* Brand Logo (hidden on Home, Marketplace & Category browsing pages) + Desktop Primary Nav Links (Row 1, Col 1) */}
         <div className="site-header__brand">
-          {!isHomeRoute && (
+          {!hideBrandAndAuth && (
             <Link to="/" className="site-header__logo" aria-label="Dovi Home">
               <img src="/logo.jpg" alt="Dovi" className="site-header__logo-img" />
               <span className="site-header__logo-text">Dovi</span>
@@ -429,7 +430,7 @@ export default function Header() {
                 </div>
               )}
             </div>
-          ) : !isHomeRoute ? (
+          ) : !hideBrandAndAuth ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Link to="/login" style={signInBtnStyles}>
                 Sign In
