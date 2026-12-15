@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 
-export const MIN_SPLASH_DURATION_MS = 5000;
-export const SPLASH_FADE_MS = 500;
-export const MAX_SPLASH_WAIT_MS = 12000;
+export const MIN_SPLASH_DURATION_MS = 300;
+export const SPLASH_FADE_MS = 200;
+export const MAX_SPLASH_WAIT_MS = 1000;
 
 export interface DoviSplashScreenProps {
   onComplete: () => void;

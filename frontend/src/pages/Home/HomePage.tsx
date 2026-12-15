@@ -178,7 +178,7 @@ export default function HomePage() {
 
     const syncFromCachedCatalogue = () => {
       if (!isMounted) return;
-      const latest = getCachedHomepageSections(true);
+      const latest = getCachedHomepageSections(false);
       if (latest.length > 0) {
         commitSectionsIfChanged(latest);
         setIsLoading(false);

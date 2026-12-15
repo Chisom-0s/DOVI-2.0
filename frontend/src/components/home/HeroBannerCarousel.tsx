@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { homepageApi } from '@/api/homepage';
+import { homepageApi, getCachedHeroBanners } from '@/api/homepage';
 import type { HomepageBanner } from '@/types';
 
 export interface HeroSlide {
@@ -218,8 +218,28 @@ const HERO_INLINE_STYLES = `
     }
   `;
 
+function mapBannersToSlides(banners: HomepageBanner[]): HeroSlide[] {
+  return banners
+    .filter((b) => b.is_active)
+    .sort((a, b) => a.display_order - b.display_order)
+    .map((b) => ({
+      id: b.id,
+      campaign_key: (b as any).campaign_key,
+      image_url: b.desktop_image_url || (b as any).image_url || '/images/hero/hero_launch_campaign.jpg',
+      title: b.title,
+      subtitle: b.subtitle,
+      cta_text: b.cta_text,
+      cta_url: b.cta_url || '/',
+      display_order: b.display_order,
+    }));
+}
+
 export default function HeroBannerCarousel() {
-  const [slides, setSlides] = useState<HeroSlide[]>(PROMOTIONAL_HERO_SLIDES);
+  const [slides, setSlides] = useState<HeroSlide[]>(() => {
+    const cached = getCachedHeroBanners();
+    const mapped = cached ? mapBannersToSlides(cached) : [];
+    return mapped.length > 0 ? mapped : PROMOTIONAL_HERO_SLIDES;
+  });
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isInViewport, setIsInViewport] = useState(true);
@@ -230,35 +250,25 @@ export default function HeroBannerCarousel() {
   const touchEndY = useRef<number | null>(null);
   const isTouchPausedRef = useRef(false);
 
-  // Sync with homepage banners API (admin CMS driven with fallback)
+  // Sync with homepage banners API (shared with homepageApi.getData when on /)
   useEffect(() => {
     let isMounted = true;
-    homepageApi.getBanners().then((banners: HomepageBanner[]) => {
-      if (!isMounted) return;
-      if (Array.isArray(banners) && banners.length > 0) {
-        const active = banners
-          .filter((b) => b.is_active)
-          .sort((a, b) => a.display_order - b.display_order)
-          .map((b) => ({
-            id: b.id,
-            campaign_key: (b as any).campaign_key,
-            image_url: b.desktop_image_url || (b as any).image_url || '/images/hero/hero_launch_campaign.jpg',
-            title: b.title,
-            subtitle: b.subtitle,
-            cta_text: b.cta_text,
-            cta_url: b.cta_url || '/',
-            display_order: b.display_order,
-          }));
-        if (active.length > 0) {
-          setSlides(active);
-        }
-      }
-    }).catch(() => {
-      // Fallback remains PROMOTIONAL_HERO_SLIDES
-    });
+    const applyBanners = (banners: HomepageBanner[]) => {
+      if (!isMounted || !Array.isArray(banners) || banners.length === 0) return;
+      const active = mapBannersToSlides(banners);
+      if (active.length > 0) setSlides(active);
+    };
+
+    homepageApi.getBanners().then(applyBanners).catch(() => {});
+
+    const handleBannerUpdate = (e: any) => {
+      if (Array.isArray(e?.detail)) applyBanners(e.detail);
+    };
+    window.addEventListener('dovi-banners-updated', handleBannerUpdate);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('dovi-banners-updated', handleBannerUpdate);
     };
   }, []);
 

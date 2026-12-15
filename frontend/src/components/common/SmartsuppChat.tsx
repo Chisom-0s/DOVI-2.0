@@ -55,22 +55,27 @@ export default function SmartsuppChat() {
     // Configure brand primary color
     window.smartsupp('theme:color', '#ff7a00');
 
-    // Only inject script if not already present
+    // Defer third-party chat loader until initial page render settles
+    let loaderTimer: ReturnType<typeof setTimeout> | null = null;
     if (!scriptInjected.current && !document.querySelector('script[src*="smartsuppchat.com"]')) {
-      const doc = document;
-      const script = doc.createElement('script');
-      script.type = 'text/javascript';
-      script.charset = 'utf-8';
-      script.async = true;
-      script.src = 'https://www.smartsuppchat.com/loader.js?';
+      const injectSmartsupp = () => {
+        if (scriptInjected.current || document.querySelector('script[src*="smartsuppchat.com"]')) return;
+        const doc = document;
+        const script = doc.createElement('script');
+        script.type = 'text/javascript';
+        script.charset = 'utf-8';
+        script.async = true;
+        script.src = 'https://www.smartsuppchat.com/loader.js?';
 
-      const firstScript = doc.getElementsByTagName('script')[0];
-      if (firstScript && firstScript.parentNode) {
-        firstScript.parentNode.insertBefore(script, firstScript);
-      } else {
-        doc.head.appendChild(script);
-      }
-      scriptInjected.current = true;
+        const firstScript = doc.getElementsByTagName('script')[0];
+        if (firstScript && firstScript.parentNode) {
+          firstScript.parentNode.insertBefore(script, firstScript);
+        } else {
+          doc.head.appendChild(script);
+        }
+        scriptInjected.current = true;
+      };
+      loaderTimer = setTimeout(injectSmartsupp, 1800);
     }
 
     // 2. DOM Enforcement: Direct style application on Smartsupp iframe/container
@@ -89,15 +94,17 @@ export default function SmartsuppChat() {
       smartsuppElements.forEach((el) => {
         if (!el) return;
         if (isChatOpen) {
-          // When open, allow full-screen / expanded messenger dimensions
           el.removeAttribute('data-chat-closed');
           el.setAttribute('data-chat-open', 'true');
         } else {
-          // When closed, lock to optimal floating coordinates above bottom nav
           el.removeAttribute('data-chat-open');
           el.setAttribute('data-chat-closed', 'true');
-          el.style.setProperty('bottom', targetBottom, 'important');
-          el.style.setProperty('right', targetRight, 'important');
+          if (el.style.bottom !== targetBottom) {
+            el.style.setProperty('bottom', targetBottom, 'important');
+          }
+          if (el.style.right !== targetRight) {
+            el.style.setProperty('right', targetRight, 'important');
+          }
         }
       });
     };
@@ -118,16 +125,22 @@ export default function SmartsuppChat() {
       // Event subscription fallback
     }
 
-    // Set up MutationObserver to detect when Smartsupp injects or updates its iframe
-    const observer = new MutationObserver(() => {
-      applyOptimalPosition();
+    // Observe direct child injections on body only (avoid subtree layout thrashing during React renders/scroll)
+    const observer = new MutationObserver((mutations) => {
+      const relevant = mutations.some((m) =>
+        Array.from(m.addedNodes).some((node) => {
+          if (!(node instanceof HTMLElement)) return false;
+          const id = (node.id || '').toLowerCase();
+          return id.includes('smartsupp') || id.includes('chat-application') || Boolean(node.querySelector?.('[id*="smartsupp"], [id*="chat-application"]'));
+        })
+      );
+      if (relevant) {
+        applyOptimalPosition();
+      }
     });
 
     observer.observe(document.body, {
       childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['style', 'class'],
     });
 
     window.addEventListener('resize', applyOptimalPosition, { passive: true });
@@ -137,6 +150,7 @@ export default function SmartsuppChat() {
     applyOptimalPosition();
 
     return () => {
+      if (loaderTimer) clearTimeout(loaderTimer);
       observer.disconnect();
       window.removeEventListener('resize', applyOptimalPosition);
       window.removeEventListener('orientationchange', applyOptimalPosition);

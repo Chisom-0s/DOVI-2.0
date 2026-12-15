@@ -154,23 +154,25 @@ export async function fetchAuthoritativeCampaigns(): Promise<PromotionalCampaign
     }
   } catch {}
 
-  try {
-    const res = await fetch('/__dovi_delivery_db__');
-    if (res.ok) {
-      const store = await res.json();
-      if (store?.promotionalCampaigns && Array.isArray(store.promotionalCampaigns) && store.promotionalCampaigns.length > 0) {
-        const evaluated = store.promotionalCampaigns.map((c: any) => ({
-          ...c,
-          status: computeCampaignStatus(c),
-        }));
-        saveLocalCampaigns(evaluated);
-        if (store.campaignAuditLogs) {
-          saveLocalAuditLogs(store.campaignAuditLogs);
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    try {
+      const res = await fetch('/__dovi_delivery_db__');
+      if (res.ok) {
+        const store = await res.json();
+        if (store?.promotionalCampaigns && Array.isArray(store.promotionalCampaigns) && store.promotionalCampaigns.length > 0) {
+          const evaluated = store.promotionalCampaigns.map((c: any) => ({
+            ...c,
+            status: computeCampaignStatus(c),
+          }));
+          saveLocalCampaigns(evaluated);
+          if (store.campaignAuditLogs) {
+            saveLocalAuditLogs(store.campaignAuditLogs);
+          }
+          return evaluated;
         }
-        return evaluated;
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   return getLocalCampaigns();
 }

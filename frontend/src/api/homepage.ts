@@ -322,9 +322,12 @@ export function normalizeBackendProductToSummary(p: any): ProductSummary {
 const COMPLETE_CATALOGUE_CACHE_KEY = 'dovi_complete_catalogue_v1';
 const COMPLETE_CATALOGUE_TIME_KEY = 'dovi_complete_catalogue_v1_time';
 const HOMEPAGE_SECTIONS_CACHE_KEY = 'dovi_cached_homepage_sections_v2';
+const HERO_BANNERS_CACHE_KEY = 'dovi_hero_banners_cache_v1';
 const MAX_CATALOGUE_PAGES = 30;
 
 let inMemoryProductsCache: ProductSummary[] | null = null;
+let inMemoryBannersCache: { items: HomepageBanner[]; timestamp: number } | null = null;
+let pendingHomepageFetch: Promise<any> | null = null;
 let isCompleteLiveSnapshot = false;
 let lastProductsFetchTime = 0;
 let lastProductsFailureTime = 0;
@@ -334,10 +337,10 @@ let lastKnownNewestId: string | null = null;
 let lastKnownNewestUpdatedAt: string | null = null;
 let lastFreshnessCheckTime = 0;
 let pendingFreshnessCheck: Promise<{ changed: boolean; count?: number; newestId?: string | null }> | null = null;
-const PRODUCTS_CACHE_TTL_MS = 60 * 1000; // 60s SWR revalidation threshold
+const PRODUCTS_CACHE_TTL_MS = 2 * 60 * 1000; // 2m SWR revalidation threshold
 const PRODUCTS_FAILURE_COOLDOWN_MS = 15 * 1000; // Back off 15s after network/429 failure
-const CATALOGUE_POLL_INTERVAL_MS = 30 * 1000; // 30s lightweight freshness check while tab is visible
-const MIN_VISIBILITY_CHECK_INTERVAL_MS = 5 * 1000; // Throttle rapid tab-focus / visibility checks
+const CATALOGUE_POLL_INTERVAL_MS = 60 * 1000; // 60s lightweight freshness check while tab is visible
+const MIN_VISIBILITY_CHECK_INTERVAL_MS = 30 * 1000; // Throttle rapid tab-focus / visibility checks
 
 function filterAndEnrichEligible(list: ProductSummary[], deletedIds: string[]): ProductSummary[] {
   return shuffleCatalogueBalanced(
@@ -518,7 +521,6 @@ export async function checkCatalogueFreshness(options?: {
           page: 1,
           page_size: 1,
           ordering: '-created_at',
-          _ts: Date.now(),
         },
       });
       const list: any[] = Array.isArray(data) ? data : data?.results || [];
@@ -546,7 +548,13 @@ export async function checkCatalogueFreshness(options?: {
         newestId === lastKnownNewestId &&
         newestUpdatedAt !== lastKnownNewestUpdatedAt;
 
-      if (countChanged || newestIdChanged || newestUpdatedChanged || !isCompleteLiveSnapshot) {
+      const verifiedCache = readVerifiedCompleteCache();
+      const hasFreshCache = Boolean(
+        isCompleteLiveSnapshot ||
+        (verifiedCache && verifiedCache.timestamp > 0 && Date.now() - verifiedCache.timestamp < PRODUCTS_CACHE_TTL_MS)
+      );
+
+      if (countChanged || newestIdChanged || newestUpdatedChanged || !hasFreshCache) {
         await fetchRealBackendProducts({ forceRefresh: true });
         return { changed: true, count: serverCount, newestId };
       }
@@ -704,7 +712,7 @@ export async function fetchRealBackendProducts(options?: { forceRefresh?: boolea
   }
 
   pendingProductsFetch = (async () => {
-    await syncHomepagePlacementsFromServer().catch(() => { });
+    void syncHomepagePlacementsFromServer().catch(() => { });
     const cacheBust = forceRefresh ? Date.now() : undefined;
 
     // 3. Fetch complete live catalogue using bounded pages.
@@ -1042,51 +1050,135 @@ function populateProductsForSection(section: HomepageSection, realProducts: Prod
   return deduplicateProducts(candidates);
 }
 
+function normalizeHeroBannerList(rawList: any[]): HomepageBanner[] {
+  return (Array.isArray(rawList) ? rawList : []).map((b: any) => ({
+    ...b,
+    desktop_image_url: normalizeUrl(b.desktop_image_url) || b.desktop_image_url,
+    mobile_image_url: normalizeUrl(b.mobile_image_url) || b.mobile_image_url,
+    image_url: normalizeUrl(b.image_url || b.desktop_image_url) || b.image_url,
+  }));
+}
+
+export function getCachedHeroBanners(): HomepageBanner[] | null {
+  if (inMemoryBannersCache && inMemoryBannersCache.items.length > 0) {
+    return inMemoryBannersCache.items;
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(HERO_BANNERS_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+          inMemoryBannersCache = {
+            items: parsed.items,
+            timestamp: Number(parsed.timestamp) || 0,
+          };
+          return parsed.items;
+        }
+      }
+    }
+  } catch { }
+  return null;
+}
+
+function saveHeroBannersCache(banners: HomepageBanner[]): void {
+  if (!Array.isArray(banners) || banners.length === 0) return;
+  const payload = { items: banners, timestamp: Date.now() };
+  inMemoryBannersCache = payload;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(HERO_BANNERS_CACHE_KEY, JSON.stringify(payload));
+    }
+  } catch { }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dovi-banners-updated', { detail: banners }));
+  }
+}
+
 export const homepageApi = {
   getData: async (options?: { forceRefresh?: boolean }): Promise<HomepageData> => {
-    const realProducts = await fetchRealBackendProducts(options);
     const deletedIds = getDeletedProductIds();
 
-    try {
-      const { data } = await apiClient.get('/api/v1/homepage/');
-      if (data && Array.isArray(data.sections) && data.sections.length > 0) {
-        const normalizedBanners: HomepageBanner[] = Array.isArray(data.banners)
-          ? data.banners.map((b: any) => ({
-              ...b,
-              desktop_image_url: normalizeUrl(b.desktop_image_url) || b.desktop_image_url,
-              mobile_image_url: normalizeUrl(b.mobile_image_url) || b.mobile_image_url,
-              image_url: normalizeUrl(b.image_url || b.desktop_image_url) || b.image_url,
-            }))
-          : DEFAULT_HERO_BANNERS;
-
-        const rawBackendSections: HomepageSection[] = data.sections
-          .filter((s: any) => s && s.is_active !== false)
-          .sort((a: any, b: any) => (a.sort_order ?? 99) - (b.sort_order ?? 99))
-          .map((s: any) => {
-            const backendProducts = Array.isArray(s.products)
-              ? s.products.map((p: any) => normalizeBackendProductToSummary(p))
-              : [];
-            const populatedProducts =
-              backendProducts.length > 0 ? backendProducts : populateProductsForSection(s, realProducts);
-            return {
-              ...s,
-              products: populatedProducts,
-            };
+    // Start homepage overview and complete catalogue fetches in parallel instead of a waterfall
+    const overviewPromise = (pendingHomepageFetch && !options?.forceRefresh)
+      ? pendingHomepageFetch
+      : (() => {
+          const req = apiClient.get('/api/v1/homepage/').then((res) => res.data).catch(() => null);
+          pendingHomepageFetch = req;
+          req.finally(() => {
+            if (pendingHomepageFetch === req) {
+              pendingHomepageFetch = null;
+            }
           });
+          return req;
+        })();
 
-        const completeResult = ensureCompleteHomepageCatalogue(rawBackendSections, realProducts, deletedIds);
+    const productsPromise = fetchRealBackendProducts(options);
 
-        try {
-          localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(completeResult.sections));
-        } catch { }
-
-        return {
-          banners: normalizedBanners.length > 0 ? normalizedBanners : DEFAULT_HERO_BANNERS,
-          sections: completeResult.sections,
-          allProducts: completeResult.allProducts,
-        };
+    // Hydrate hero banners and initial sections as soon as overview arrives (even before full catalogue completes)
+    overviewPromise.then((earlyData) => {
+      if (!earlyData) return;
+      if (Array.isArray(earlyData.banners) && earlyData.banners.length > 0) {
+        saveHeroBannersCache(normalizeHeroBannerList(earlyData.banners));
       }
-    } catch { }
+      if (Array.isArray(earlyData.sections) && earlyData.sections.length > 0) {
+        try {
+          const earlySections: HomepageSection[] = earlyData.sections
+            .filter((s: any) => s && s.is_active !== false)
+            .sort((a: any, b: any) => (a.sort_order ?? 99) - (b.sort_order ?? 99))
+            .map((s: any) => ({
+              ...s,
+              products: Array.isArray(s.products)
+                ? s.products.map((p: any) => normalizeBackendProductToSummary(p))
+                : [],
+            }));
+          const fallbackPool = getInstantCompleteCatalogue();
+          const quickResult = ensureCompleteHomepageCatalogue(earlySections, fallbackPool, deletedIds);
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(quickResult.sections));
+          }
+          emitCatalogueSynced();
+        } catch { }
+      }
+    }).catch(() => { });
+
+    const [data, realProducts] = await Promise.all([overviewPromise, productsPromise]);
+
+    if (data && Array.isArray(data.sections) && data.sections.length > 0) {
+      const normalizedBanners: HomepageBanner[] = Array.isArray(data.banners)
+        ? normalizeHeroBannerList(data.banners)
+        : DEFAULT_HERO_BANNERS;
+      if (normalizedBanners.length > 0) {
+        saveHeroBannersCache(normalizedBanners);
+      }
+
+      const rawBackendSections: HomepageSection[] = data.sections
+        .filter((s: any) => s && s.is_active !== false)
+        .sort((a: any, b: any) => (a.sort_order ?? 99) - (b.sort_order ?? 99))
+        .map((s: any) => {
+          const backendProducts = Array.isArray(s.products)
+            ? s.products.map((p: any) => normalizeBackendProductToSummary(p))
+            : [];
+          const populatedProducts =
+            backendProducts.length > 0 ? backendProducts : populateProductsForSection(s, realProducts);
+          return {
+            ...s,
+            products: populatedProducts,
+          };
+        });
+
+      const completeResult = ensureCompleteHomepageCatalogue(rawBackendSections, realProducts, deletedIds);
+
+      try {
+        localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(completeResult.sections));
+      } catch { }
+
+      return {
+        banners: normalizedBanners.length > 0 ? normalizedBanners : DEFAULT_HERO_BANNERS,
+        sections: completeResult.sections,
+        allProducts: completeResult.allProducts,
+      };
+    }
 
     const rawSections = getMockSections();
     const builtSections = rawSections
@@ -1136,13 +1228,28 @@ export const homepageApi = {
   },
 
   getBanners: async (): Promise<HomepageBanner[]> => {
+    if (pendingHomepageFetch) {
+      try {
+        const overviewData = await pendingHomepageFetch;
+        if (overviewData && Array.isArray(overviewData.banners) && overviewData.banners.length > 0) {
+          const normalized = normalizeHeroBannerList(overviewData.banners);
+          saveHeroBannersCache(normalized);
+          return normalized;
+        }
+      } catch { }
+    }
+    if (inMemoryBannersCache && Date.now() - inMemoryBannersCache.timestamp < PRODUCTS_CACHE_TTL_MS) {
+      return inMemoryBannersCache.items;
+    }
     try {
       const { data } = await apiClient.get('/api/v1/homepage/banners/');
       if (Array.isArray(data) && data.length > 0) {
-        return data;
+        const normalized = normalizeHeroBannerList(data);
+        saveHeroBannersCache(normalized);
+        return normalized;
       }
     } catch { }
-    return DEFAULT_HERO_BANNERS;
+    return getCachedHeroBanners() || DEFAULT_HERO_BANNERS;
   },
 
   getCampaignProducts: async (campaignKey: string): Promise<{ campaign_key: string; banner: HomepageBanner | null; total_products: number; products: ProductSummary[] }> => {

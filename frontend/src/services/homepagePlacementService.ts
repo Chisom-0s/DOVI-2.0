@@ -1664,55 +1664,70 @@ export async function syncHomepagePlacementsFromServer(): Promise<Record<string,
   }
 
   pendingPlacementSync = (async () => {
+    let isAdminUser = false;
+    let isLocalHost = false;
     try {
-      const { data } = await apiClient.get('/api/v1/admin/homepage/placements/');
-      const serverPlacements = data?.placements;
-      if (serverPlacements && typeof serverPlacements === 'object') {
-        const normalizedServer: Record<string, ProductHomepagePlacement> = {};
-        for (const pid of Object.keys(serverPlacements)) {
-          const item = serverPlacements[pid];
-          normalizedServer[pid] = item?.discount_config
-            ? {
-                ...item,
-                discount_config: {
-                  ...item.discount_config,
-                  end_time: normalizeDealsEndTime(item.discount_config.end_time),
-                },
-              }
-            : item;
+      isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const userRaw = localStorage.getItem('dovi_user_session');
+      if (userRaw) {
+        const parsedUser = JSON.parse(userRaw);
+        isAdminUser = parsedUser?.role === 'ADMIN' || Boolean(parsedUser?.is_staff);
+      }
+    } catch {}
+
+    if (isAdminUser) {
+      try {
+        const { data } = await apiClient.get('/api/v1/admin/homepage/placements/');
+        const serverPlacements = data?.placements;
+        if (serverPlacements && typeof serverPlacements === 'object') {
+          const normalizedServer: Record<string, ProductHomepagePlacement> = {};
+          for (const pid of Object.keys(serverPlacements)) {
+            const item = serverPlacements[pid];
+            normalizedServer[pid] = item?.discount_config
+              ? {
+                  ...item,
+                  discount_config: {
+                    ...item.discount_config,
+                    end_time: normalizeDealsEndTime(item.discount_config.end_time),
+                  },
+                }
+              : item;
+          }
+          // Never dispatch reload events while hydrating from server; HomePage listeners would loop.
+          writeLocal(STORAGE_KEYS.PLACEMENTS, normalizedServer, false);
+          const serverSections = data?.sections;
+          if (Array.isArray(serverSections) && serverSections.length > 0) {
+            writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
+          }
+          return normalizedServer;
         }
-        // Never dispatch reload events while hydrating from server; HomePage listeners would loop.
-        writeLocal(STORAGE_KEYS.PLACEMENTS, normalizedServer, false);
         const serverSections = data?.sections;
         if (Array.isArray(serverSections) && serverSections.length > 0) {
           writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
         }
-        return normalizedServer;
-      }
-      const serverSections = data?.sections;
-      if (Array.isArray(serverSections) && serverSections.length > 0) {
-        writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
-      }
-    } catch {}
-    try {
-      const res = await fetch('/__dovi_delivery_db__', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const serverPlacements = data?.homepagePlacements;
-        if (serverPlacements && typeof serverPlacements === 'object') {
-          const local = readLocal<Record<string, ProductHomepagePlacement>>(STORAGE_KEYS.PLACEMENTS, DEFAULT_SEEDED_PLACEMENTS);
-          const merged = { ...local, ...serverPlacements };
-          writeLocal(STORAGE_KEYS.PLACEMENTS, merged, false);
+      } catch {}
+    }
+    if (isLocalHost) {
+      try {
+        const res = await fetch('/__dovi_delivery_db__', {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const serverPlacements = data?.homepagePlacements;
+          if (serverPlacements && typeof serverPlacements === 'object') {
+            const local = readLocal<Record<string, ProductHomepagePlacement>>(STORAGE_KEYS.PLACEMENTS, DEFAULT_SEEDED_PLACEMENTS);
+            const merged = { ...local, ...serverPlacements };
+            writeLocal(STORAGE_KEYS.PLACEMENTS, merged, false);
+          }
+          const serverSections = data?.homepageSections;
+          if (Array.isArray(serverSections) && serverSections.length > 0) {
+            writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
+          }
         }
-        const serverSections = data?.homepageSections;
-        if (Array.isArray(serverSections) && serverSections.length > 0) {
-          writeLocal(STORAGE_KEYS.SECTIONS, serverSections, false);
-        }
-      }
-    } catch {}
+      } catch {}
+    }
     return readLocal<Record<string, ProductHomepagePlacement>>(STORAGE_KEYS.PLACEMENTS, DEFAULT_SEEDED_PLACEMENTS);
   })();
 

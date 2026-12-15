@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCart } from '@/contexts/CartContext';
 import SearchBar from '@/components/home/SearchBar';
 import { notificationsApi } from '@/api/notifications';
 import type { Notification } from '@/types';
@@ -13,6 +14,7 @@ import { syncCategoriesFromServer } from '@/services/categoryService';
 
 export default function Header() {
   const { user, isAuthenticated, logout } = useAuth();
+  const { itemCount } = useCart();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -31,14 +33,20 @@ export default function Header() {
     return () => window.removeEventListener('dovi-categories-updated', refresh);
   }, []);
 
-  // Active category detection from query or pathname
-  const currentCategory = new URLSearchParams(location.search).get('category') ||
-    (location.pathname.startsWith('/categories/') ? location.pathname.replace('/categories/', '') : '');
+  // Route classification
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  const isHomeRoute = path === '/';
+  const isMarketplaceNavActive =
+    path === '/products' ||
+    path.startsWith('/products/') ||
+    path.startsWith('/categories/') ||
+    path === '/search' ||
+    path === '/deals' ||
+    path.startsWith('/promotions/') ||
+    path.startsWith('/campaigns/');
+  const isSave2OwnRoute = path.startsWith('/save2own');
 
   // Show Searchbar and Categories ONLY on the Home page and Marketplace browsing pages
-  // (home, /products, /search, /deals, /categories/:slug). Hidden everywhere else
-  // (Save2Own, cart, checkout, dashboards, product detail, info pages, etc.).
-  const path = location.pathname.replace(/\/+$/, '') || '/';
   const isHomeOrMarketplace =
     path === '/' ||
     path === '/products' ||
@@ -47,13 +55,27 @@ export default function Header() {
     path.startsWith('/categories/');
   const shouldHideSearchAndCategories = !isHomeOrMarketplace;
 
-  // Notification States
+  const currentCategory =
+    new URLSearchParams(location.search).get('category') ||
+    (location.pathname.startsWith('/categories/') ? location.pathname.replace('/categories/', '') : '');
+
+  // Notification & Account Menu States
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
+  const notifDropdownRef = useRef<HTMLDivElement>(null);
+  const accountDropdownRef = useRef<HTMLDivElement>(null);
+  const categoryScrollRef = useRef<HTMLDivElement>(null);
+
+  // Close menus on navigation
+  useEffect(() => {
+    setIsNotifOpen(false);
+    setIsAccountOpen(false);
+  }, [location.pathname, location.search]);
 
   const handleLogout = async () => {
+    setIsAccountOpen(false);
     try {
       await logout();
       navigate('/login');
@@ -66,8 +88,8 @@ export default function Header() {
     try {
       const data = await notificationsApi.getUnreadCount();
       setUnreadCount(data.count ?? data.unread_count ?? 0);
-    } catch (err) {
-      console.error('Failed to fetch unread count:', err);
+    } catch {
+      // silent
     }
   }, []);
 
@@ -75,12 +97,12 @@ export default function Header() {
     try {
       const data = await notificationsApi.list(1);
       setNotifications(data.results.slice(0, 5));
-    } catch (err) {
-      console.error('Failed to fetch notifications preview:', err);
+    } catch {
+      // silent
     }
   }, []);
 
-  // Poll for notifications unread count every 30s as required by rules
+  // Poll for notifications unread count every 60s when logged in
   useEffect(() => {
     if (!isAuthenticated) {
       setUnreadCount(0);
@@ -97,9 +119,10 @@ export default function Header() {
     window.addEventListener('dovi-notifications-updated', handleNotificationsUpdated);
 
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetchUnread();
-      fetchList(); // also refresh the last 5 dropdown list items
-    }, 30000);
+      fetchList();
+    }, 60000);
 
     return () => {
       clearInterval(interval);
@@ -107,15 +130,29 @@ export default function Header() {
     };
   }, [isAuthenticated, fetchUnread, fetchList]);
 
-  // Click outside to close dropdown
+  // Click outside / Escape to close dropdowns
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
+      const target = event.target as Node;
+      if (notifDropdownRef.current && !notifDropdownRef.current.contains(target)) {
+        setIsNotifOpen(false);
+      }
+      if (accountDropdownRef.current && !accountDropdownRef.current.contains(target)) {
+        setIsAccountOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsNotifOpen(false);
+        setIsAccountOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleMarkAllRead = async (e: React.MouseEvent) => {
@@ -123,46 +160,110 @@ export default function Header() {
     try {
       await notificationsApi.markAllRead();
       setUnreadCount(0);
-      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
     } catch (err) {
       console.error('Failed to mark all read:', err);
     }
   };
 
   const handleNotificationClick = async (notif: Notification) => {
-    setIsOpen(false);
+    setIsNotifOpen(false);
     if (!notif.is_read) {
       try {
         await notificationsApi.markRead(notif.id);
         fetchUnread();
-      } catch (err) {
-        console.error('Failed to mark read:', err);
+      } catch {
+        // silent
       }
     }
     navigate('/dashboard/notifications');
   };
 
+  const scrollCategories = (direction: 'left' | 'right') => {
+    const el = categoryScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction === 'left' ? -240 : 240, behavior: 'smooth' });
+  };
+
+  const isVendor =
+    user?.role === 'VENDOR' ||
+    user?.profile?.vendor_status === 'APPROVED' ||
+    user?.profile?.vendor_status === 'PENDING';
+
   return (
     <header className="site-header">
       <div className="container site-header__container">
-        {/* Desktop Nav Links (Row 1, Col 1) */}
+        {/* Brand Logo + Desktop Primary Nav Links (Row 1, Col 1) */}
         <div className="site-header__brand">
-          <nav style={navLinksStyles} className="hide-mobile">
-            <Link to="/products" className="header-nav-link">Marketplace</Link>
-            <Link to="/save2own" className="header-nav-link">Save2Own</Link>
+          <Link to="/" className="site-header__logo" aria-label="Dovi Home">
+            <img src="/logo.jpg" alt="Dovi" className="site-header__logo-img" />
+            <span className="site-header__logo-text">Dovi</span>
+          </Link>
+
+          <nav aria-label="Primary Navigation" style={navLinksStyles} className="hide-mobile">
+            <Link
+              to="/"
+              aria-current={isHomeRoute ? 'page' : undefined}
+              className={`header-nav-link ${isHomeRoute ? 'header-nav-link--active' : ''}`}
+            >
+              Home
+            </Link>
+            <Link
+              to="/products"
+              aria-current={isMarketplaceNavActive ? 'page' : undefined}
+              className={`header-nav-link ${isMarketplaceNavActive ? 'header-nav-link--active' : ''}`}
+            >
+              Marketplace
+            </Link>
+            <Link
+              to="/save2own"
+              aria-current={isSave2OwnRoute ? 'page' : undefined}
+              className={`header-nav-link ${isSave2OwnRoute ? 'header-nav-link--active' : ''}`}
+            >
+              Save2Own
+            </Link>
           </nav>
         </div>
 
         {/* Header Actions (Row 1, Col 2 on mobile, Col 3 on desktop) */}
-        <div style={actionsContainerStyles} className="site-header__actions">
+        <div className="site-header__actions">
+          {/* Desktop Cart Button (mobile uses fixed BottomNav Cart) */}
+          <Link
+            to="/cart"
+            className="hide-mobile"
+            aria-label={`Shopping Cart${itemCount > 0 ? `, ${itemCount} items` : ''}`}
+            style={{
+              ...desktopActionLinkStyles,
+              color: path.startsWith('/cart') ? 'var(--color-primary)' : 'var(--color-text)',
+              backgroundColor: path.startsWith('/cart') ? 'rgba(255, 122, 0, 0.1)' : 'transparent',
+            }}
+          >
+            <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="21" r="1" />
+                <circle cx="20" cy="21" r="1" />
+                <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+              </svg>
+              {itemCount > 0 && (
+                <span style={cartCountBadgeStyles}>{itemCount > 99 ? '99+' : itemCount}</span>
+              )}
+            </span>
+            <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>Cart</span>
+          </Link>
+
           {/* Notification Bell Dropdown Wrapper */}
           {isAuthenticated && (
-            <div ref={dropdownRef} style={{ position: 'relative' }}>
+            <div ref={notifDropdownRef} style={{ position: 'relative' }}>
               <button
-                onClick={() => setIsOpen(!isOpen)}
+                type="button"
+                onClick={() => {
+                  setIsAccountOpen(false);
+                  setIsNotifOpen((prev) => !prev);
+                }}
                 style={bellBtnStyles}
                 title="Notifications"
                 aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
+                aria-expanded={isNotifOpen}
               >
                 <svg
                   width="20"
@@ -178,26 +279,23 @@ export default function Header() {
                   <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                 </svg>
                 {unreadCount > 0 && (
-                  <span style={badgeStyles}>
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
+                  <span style={badgeStyles}>{unreadCount > 9 ? '9+' : unreadCount}</span>
                 )}
               </button>
 
-              {/* Dropdown Menu Overlay */}
-              {isOpen && (
+              {isNotifOpen && (
                 <div style={dropdownStyles}>
                   <div style={dropdownHeaderStyles}>
                     <strong style={{ fontSize: 'var(--text-sm)' }}>Notifications</strong>
                     <div style={{ display: 'flex', gap: '8px' }}>
                       {unreadCount > 0 && (
-                        <button onClick={handleMarkAllRead} style={headerActionBtnStyles} className="dovi-notif-header-btn">
+                        <button type="button" onClick={handleMarkAllRead} style={headerActionBtnStyles} className="dovi-notif-header-btn">
                           Mark all read
                         </button>
                       )}
                       <Link
                         to="/dashboard/notifications"
-                        onClick={() => setIsOpen(false)}
+                        onClick={() => setIsNotifOpen(false)}
                         style={headerActionLinkStyles}
                         className="dovi-notif-header-btn"
                       >
@@ -220,10 +318,12 @@ export default function Header() {
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{
-                              fontWeight: n.is_read ? 'var(--font-medium)' : 'var(--font-bold)',
-                              color: 'var(--color-text)',
-                            }}>
+                            <span
+                              style={{
+                                fontWeight: n.is_read ? 'var(--font-medium)' : 'var(--font-bold)',
+                                color: 'var(--color-text)',
+                              }}
+                            >
                               {n.title}
                             </span>
                             {!n.is_read && <span style={unreadDotStyles} />}
@@ -238,79 +338,139 @@ export default function Header() {
             </div>
           )}
 
-          {/* User Account State */}
-          {isAuthenticated && (
-            <div style={userMenuStyles}>
-              {(user?.role === 'VENDOR' || user?.profile?.vendor_status === 'APPROVED' || user?.profile?.vendor_status === 'PENDING') ? (
-                <>
-                  <Link
-                    to="/vendor/dashboard"
-                    style={{
-                      padding: '5px 12px',
-                      fontSize: '12px',
-                      fontWeight: '700',
-                      borderRadius: 'var(--radius-full, 9999px)',
-                      backgroundColor: 'rgba(255, 122, 0, 0.15)',
-                      color: 'var(--color-primary, #ff7a00)',
-                      border: '1px solid var(--color-primary, #ff7a00)',
-                      textDecoration: 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      marginRight: '6px',
-                    }}
-                    className="hide-mobile"
-                  >
-                    <span>🏪</span>
-                    <span>Merchant Hub</span>
-                  </Link>
-                  <Link to="/vendor/dashboard" style={avatarLinkStyles} title="Merchant Dashboard">
-                    {user?.avatar_url ? (
-                      <img src={user.avatar_url} alt="Merchant Profile" style={avatarStyles} />
-                    ) : (
-                      <div style={avatarFallbackStyles}>
-                        {user?.first_name?.[0]?.toUpperCase() ?? 'M'}
-                      </div>
-                    )}
-                    <span style={userNameStyles} className="hide-mobile">
-                      {user?.first_name} <span style={{ fontSize: '10px', color: 'var(--color-primary)', fontWeight: 'bold' }}>(Vendor)</span>
-                    </span>
-                  </Link>
-                </>
-              ) : (
-                <Link to="/dashboard" style={avatarLinkStyles} title="Buyer Account">
-                  {user?.avatar_url ? (
-                    <img src={user.avatar_url} alt="Profile" style={avatarStyles} />
-                  ) : (
-                    <div style={avatarFallbackStyles}>
-                      {user?.first_name?.[0]?.toUpperCase() ?? 'U'}
-                    </div>
-                  )}
-                  <span style={userNameStyles} className="hide-mobile">{user?.first_name}</span>
+          {/* Authenticated User Account Menu */}
+          {isAuthenticated ? (
+            <div ref={accountDropdownRef} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              {isVendor && (
+                <Link
+                  to="/vendor/dashboard"
+                  style={merchantHubPillStyles}
+                  className="hide-mobile"
+                >
+                  <span>🏪</span>
+                  <span>Merchant Hub</span>
                 </Link>
               )}
-              <button onClick={handleLogout} style={logoutBtnStyles} className="hide-mobile">Logout</button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNotifOpen(false);
+                  setIsAccountOpen((prev) => !prev);
+                }}
+                style={accountTriggerStyles}
+                aria-expanded={isAccountOpen}
+                aria-label="Account menu"
+              >
+                {user?.avatar_url ? (
+                  <img src={user.avatar_url} alt="Profile" style={avatarStyles} />
+                ) : (
+                  <div style={avatarFallbackStyles}>
+                    {user?.first_name?.[0]?.toUpperCase() ?? (isVendor ? 'M' : 'U')}
+                  </div>
+                )}
+                <span style={userNameStyles} className="hide-mobile">
+                  {user?.first_name || 'Account'}
+                </span>
+                <svg className="hide-mobile" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0.6 }}>
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+
+              {isAccountOpen && (
+                <div style={accountDropdownStyles} role="menu">
+                  <div style={accountDropdownHeaderStyles}>
+                    <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--color-text)' }}>
+                      {[user?.first_name, user?.last_name].filter(Boolean).join(' ') || 'Dovi Member'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', wordBreak: 'break-all' }}>
+                      {user?.email}
+                    </div>
+                  </div>
+                  <Link to="/dashboard" onClick={() => setIsAccountOpen(false)} style={accountMenuLinkStyles} role="menuitem">
+                    Dashboard Overview
+                  </Link>
+                  <Link to="/dashboard/orders" onClick={() => setIsAccountOpen(false)} style={accountMenuLinkStyles} role="menuitem">
+                    My Orders
+                  </Link>
+                  <Link to="/save2own/goals" onClick={() => setIsAccountOpen(false)} style={accountMenuLinkStyles} role="menuitem">
+                    My Save2Own Goals
+                  </Link>
+                  <Link to="/cart" onClick={() => setIsAccountOpen(false)} style={accountMenuLinkStyles} role="menuitem">
+                    Shopping Cart{itemCount > 0 ? ` (${itemCount})` : ''}
+                  </Link>
+                  <Link to="/dashboard/addresses" onClick={() => setIsAccountOpen(false)} style={accountMenuLinkStyles} role="menuitem">
+                    Saved Addresses
+                  </Link>
+                  <Link to="/dashboard/settings" onClick={() => setIsAccountOpen(false)} style={accountMenuLinkStyles} role="menuitem">
+                    Account Settings
+                  </Link>
+                  {isVendor && (
+                    <Link to="/vendor/dashboard" onClick={() => setIsAccountOpen(false)} style={{ ...accountMenuLinkStyles, color: 'var(--color-primary)', fontWeight: 700 }} role="menuitem">
+                      Merchant Hub
+                    </Link>
+                  )}
+                  <div style={{ borderTop: '1px solid var(--color-border)', marginTop: '4px', paddingTop: '4px' }}>
+                    <button type="button" onClick={handleLogout} style={accountLogoutBtnStyles} role="menuitem">
+                      Log Out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Link to="/login" style={signInBtnStyles}>
+                Sign In
+              </Link>
+              <Link to="/register" className="hide-mobile" style={signUpBtnStyles}>
+                Sign Up
+              </Link>
             </div>
           )}
         </div>
 
-        {/* Search Bar (Row 2 on mobile, Col 2 on desktop) */}
+        {/* Search Bar — ONLY on Home & Marketplace */}
         {!shouldHideSearchAndCategories && (
           <div className="site-header__search-container">
             <SearchBar />
           </div>
         )}
 
-        {/* Category Pills Row (Row 3 on mobile, Row 2 spanning across on desktop) - Slowly sliding continuous marquee */}
+        {/* Stable Swipeable Category Pills Row — ONLY on Home & Marketplace */}
         {!shouldHideSearchAndCategories && (
-          <div className="site-header__categories-container" title="Browse categories (hover to pause)">
-            <div className="dovi-category-slider-wrapper">
+          <div className="site-header__categories-container">
+            <button
+              type="button"
+              className="category-scroll-btn"
+              onClick={() => scrollCategories('left')}
+              aria-label="Scroll categories left"
+            >
+              &#8249;
+            </button>
+
+            <div ref={categoryScrollRef} className="dovi-category-slider-wrapper">
               <div className="dovi-category-track">
-                {/* Primary Category Track */}
                 <div className="dovi-category-group">
-                  <Link to="/products" className={`header-category-link page-link hide-desktop ${location.pathname === '/products' && !currentCategory ? 'active-category' : ''}`}>🛍️ Marketplace</Link>
-                  <Link to="/save2own" className="header-category-link page-link hide-desktop">🎯 Save2Own</Link>
-                  {activeCategories.map(cat => (
+                  <Link
+                    to="/products"
+                    className={`header-category-link page-link ${path === '/products' && !currentCategory ? 'active-category' : ''}`}
+                  >
+                    All Products
+                  </Link>
+                  <Link
+                    to="/deals"
+                    className={`header-category-link page-link ${path === '/deals' ? 'active-category' : ''}`}
+                  >
+                    Deals
+                  </Link>
+                  <Link
+                    to="/save2own"
+                    className="header-category-link page-link hide-desktop"
+                  >
+                    Save2Own
+                  </Link>
+                  {activeCategories.map((cat) => (
                     <Link
                       key={cat.slug}
                       to={`/products?category=${cat.slug}`}
@@ -320,24 +480,17 @@ export default function Header() {
                     </Link>
                   ))}
                 </div>
-
-                {/* Secondary Cloned Group for Seamless Gapless Infinite Sliding */}
-                <div className="dovi-category-group" aria-hidden="true">
-                  <Link to="/products" tabIndex={-1} className={`header-category-link page-link hide-desktop ${location.pathname === '/products' && !currentCategory ? 'active-category' : ''}`}>🛍️ Marketplace</Link>
-                  <Link to="/save2own" tabIndex={-1} className="header-category-link page-link hide-desktop">🎯 Save2Own</Link>
-                  {activeCategories.map(cat => (
-                    <Link
-                      key={`clone-${cat.slug}`}
-                      to={`/products?category=${cat.slug}`}
-                      tabIndex={-1}
-                      className={`header-category-link ${currentCategory === cat.slug ? 'active-category' : ''}`}
-                    >
-                      <span>{cat.icon}</span> {cat.name}
-                    </Link>
-                  ))}
-                </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              className="category-scroll-btn"
+              onClick={() => scrollCategories('right')}
+              aria-label="Scroll categories right"
+            >
+              &#8250;
+            </button>
           </div>
         )}
       </div>
@@ -348,33 +501,65 @@ export default function Header() {
 // ----------------------------------------------------------
 // Functional Styling Tokens for Header
 // ----------------------------------------------------------
-const actionsContainerStyles: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 'var(--space-3)',
-  flexWrap: 'nowrap',
-  justifyContent: 'flex-end',
-};
-
 const navLinksStyles: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  gap: '2px',
-  marginRight: 'var(--space-1)',
+  gap: '4px',
 };
 
-const userMenuStyles: React.CSSProperties = {
-  display: 'flex',
+const desktopActionLinkStyles: React.CSSProperties = {
+  display: 'inline-flex',
   alignItems: 'center',
-  gap: 'var(--space-4)',
-};
-
-const avatarLinkStyles: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 'var(--space-2)',
-  color: 'var(--color-text)',
+  gap: '7px',
+  padding: '7px 12px',
+  borderRadius: 'var(--radius-full)',
   textDecoration: 'none',
+  transition: 'background-color 180ms ease, color 180ms ease',
+};
+
+const cartCountBadgeStyles: React.CSSProperties = {
+  position: 'absolute',
+  top: '-6px',
+  right: '-8px',
+  backgroundColor: 'var(--color-primary)',
+  color: '#ffffff',
+  fontSize: '9px',
+  fontWeight: 700,
+  minWidth: '16px',
+  height: '16px',
+  borderRadius: '9999px',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  padding: '0 4px',
+  lineHeight: 1,
+};
+
+const merchantHubPillStyles: React.CSSProperties = {
+  padding: '5px 12px',
+  fontSize: '12px',
+  fontWeight: 700,
+  borderRadius: 'var(--radius-full, 9999px)',
+  backgroundColor: 'rgba(255, 122, 0, 0.12)',
+  color: 'var(--color-primary, #ff7a00)',
+  border: '1px solid var(--color-primary, #ff7a00)',
+  textDecoration: 'none',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '4px',
+  whiteSpace: 'nowrap',
+};
+
+const accountTriggerStyles: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '7px',
+  background: 'transparent',
+  border: '1px solid transparent',
+  borderRadius: 'var(--radius-full)',
+  padding: '3px 8px 3px 3px',
+  cursor: 'pointer',
+  color: 'var(--color-text)',
 };
 
 const avatarStyles: React.CSSProperties = {
@@ -400,15 +585,77 @@ const avatarFallbackStyles: React.CSSProperties = {
 const userNameStyles: React.CSSProperties = {
   fontSize: 'var(--text-sm)',
   fontWeight: 'var(--font-semibold)',
+  maxWidth: '100px',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
 };
 
-const logoutBtnStyles: React.CSSProperties = {
-  fontSize: 'var(--text-xs)',
-  color: 'var(--color-danger)',
-  fontWeight: 'var(--font-medium)',
-  backgroundColor: 'transparent',
+const accountDropdownStyles: React.CSSProperties = {
+  position: 'absolute',
+  top: 'calc(100% + 8px)',
+  right: 0,
+  width: '220px',
+  backgroundColor: '#ffffff',
+  border: '1px solid var(--color-border)',
+  borderRadius: 'var(--radius-lg)',
+  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
+  padding: '8px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '2px',
+  zIndex: 1000,
+};
+
+const accountDropdownHeaderStyles: React.CSSProperties = {
+  padding: '6px 10px 8px 10px',
+  borderBottom: '1px solid var(--color-border)',
+  marginBottom: '4px',
+};
+
+const accountMenuLinkStyles: React.CSSProperties = {
+  display: 'block',
+  padding: '8px 10px',
+  fontSize: '13px',
+  fontWeight: 500,
+  color: 'var(--color-text)',
+  textDecoration: 'none',
+  borderRadius: 'var(--radius-md)',
+};
+
+const accountLogoutBtnStyles: React.CSSProperties = {
+  width: '100%',
+  textAlign: 'left',
+  padding: '8px 10px',
+  fontSize: '13px',
+  fontWeight: 600,
+  color: 'var(--color-danger, #dc2626)',
+  background: 'transparent',
   border: 'none',
   cursor: 'pointer',
+  borderRadius: 'var(--radius-md)',
+};
+
+const signInBtnStyles: React.CSSProperties = {
+  fontSize: '13px',
+  fontWeight: 600,
+  color: 'var(--color-text)',
+  textDecoration: 'none',
+  padding: '6px 12px',
+  borderRadius: 'var(--radius-full)',
+  border: '1px solid var(--color-border)',
+  whiteSpace: 'nowrap',
+};
+
+const signUpBtnStyles: React.CSSProperties = {
+  fontSize: '13px',
+  fontWeight: 700,
+  color: '#ffffff',
+  backgroundColor: 'var(--color-primary)',
+  textDecoration: 'none',
+  padding: '7px 14px',
+  borderRadius: 'var(--radius-full)',
+  whiteSpace: 'nowrap',
 };
 
 const bellBtnStyles: React.CSSProperties = {

@@ -926,17 +926,20 @@ export async function syncDeliveryStoreFromServer(): Promise<DeliveryStoreState>
     return getLocalDeliveryStore();
   }
   let serverData: Partial<DeliveryStoreState> | null = null;
-  try {
-    const res = await fetch('/__dovi_delivery_db__', {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-    const cType = res.headers.get('content-type') || '';
-    if (res.ok && cType.includes('application/json')) {
-      serverData = (await res.json()) as Partial<DeliveryStoreState>;
+  const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  if (isLocalHost) {
+    try {
+      const res = await fetch('/__dovi_delivery_db__', {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const cType = res.headers.get('content-type') || '';
+      if (res.ok && cType.includes('application/json')) {
+        serverData = (await res.json()) as Partial<DeliveryStoreState>;
+      }
+    } catch {
+      // Non-fatal, try static fallback
     }
-  } catch {
-    // Non-fatal, try static fallback
   }
 
   if (!serverData || !Array.isArray(serverData.routes) || serverData.routes.length === 0) {
