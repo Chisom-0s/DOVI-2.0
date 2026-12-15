@@ -15,8 +15,6 @@ export default function Header() {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const isCartPage = location.pathname === '/cart' || location.pathname.startsWith('/cart');
-  const isProfilePage = location.pathname.startsWith('/dashboard') || location.pathname.startsWith('/vendor/dashboard');
 
   const [activeCategories, setActiveCategories] = useState<CategoryItem[]>(() => {
     const list = getActiveStorefrontCategories();
@@ -37,8 +35,17 @@ export default function Header() {
   const currentCategory = new URLSearchParams(location.search).get('category') ||
     (location.pathname.startsWith('/categories/') ? location.pathname.replace('/categories/', '') : '');
 
-  // Hide Searchbar and Categories on: Cart page and Profile/Dashboard pages
-  const shouldHideSearchAndCategories = isCartPage || isProfilePage;
+  // Show Searchbar and Categories ONLY on the Home page and Marketplace browsing pages
+  // (home, /products, /search, /deals, /categories/:slug). Hidden everywhere else
+  // (Save2Own, cart, checkout, dashboards, product detail, info pages, etc.).
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  const isHomeOrMarketplace =
+    path === '/' ||
+    path === '/products' ||
+    path === '/search' ||
+    path === '/deals' ||
+    path.startsWith('/categories/');
+  const shouldHideSearchAndCategories = !isHomeOrMarketplace;
 
   // Notification States
   const [unreadCount, setUnreadCount] = useState(0);
