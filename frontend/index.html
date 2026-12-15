@@ -564,15 +564,26 @@
 
     <script type="module" src="/src/main.tsx"></script>
 
-    <!-- Service Worker Registration -->
+    <!-- Single root-scoped Service Worker registration shared with AppUpdateContext -->
     <script>
       if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js', { scope: '/' })
-            .then((reg) => {
-              reg.update();
-            })
-            .catch((err) => console.error('Service Worker registration failed:', err));
+        window.__doviSwRegistrationPromise = new Promise(function (resolve) {
+          var registerSw = function () {
+            navigator.serviceWorker
+              .register('/sw.js', { scope: '/' })
+              .then(function (reg) {
+                resolve(reg);
+              })
+              .catch(function (err) {
+                console.error('Service Worker registration failed:', err);
+                resolve(null);
+              });
+          };
+          if (document.readyState === 'complete') {
+            registerSw();
+          } else {
+            window.addEventListener('load', registerSw, { once: true });
+          }
         });
       }
     </script>

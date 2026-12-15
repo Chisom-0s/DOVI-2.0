@@ -67,7 +67,7 @@ function loadTsModule(entryAbsPath, customMocks = {}, cache = new Map(), extraGl
       esModuleInterop: true,
     },
     fileName: entryAbsPath,
-  }).outputText;
+  }).outputText.replace(/import\.meta/g, '({ env: {} })');
 
   const mod = { exports: {} };
   cache.set(entryAbsPath, mod);
@@ -585,7 +585,7 @@ function walkFiles(dir, exts, out = []) {
     assert.ok(html.includes('apple-mobile-web-app-capable'), 'iOS web app capable meta tag required');
     assert.ok(html.includes('apple-mobile-web-app-title'), 'iOS web app title meta tag required');
     assert.ok(html.includes('__doviDeferredInstallPrompt'), 'Early inline beforeinstallprompt buffer required in index.html');
-    assert.ok(html.includes("serviceWorker.register('/sw.js', { scope: '/' })"), 'Single root-scoped SW registration required');
+    assert.ok(html.includes(".register('/sw.js', { scope: '/' })"), 'Single root-scoped SW registration required');
 
     const manifestHeader = vercel.headers.find((h) => h.source === '/manifest.json');
     assert.ok(

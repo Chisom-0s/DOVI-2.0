@@ -1196,9 +1196,71 @@ function doviSharedDeliveryDbPlugin() {
   };
 }
 
+function readPackageVersion(): string {
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')
+    );
+    return typeof pkg.version === 'string' && pkg.version ? pkg.version : '1.1.0';
+  } catch {
+    return '1.1.0';
+  }
+}
+
+const DOVI_APP_VERSION = readPackageVersion();
+const DOVI_BUILT_AT = new Date().toISOString();
+const DOVI_BUILD_ID =
+  process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ||
+  process.env.GITHUB_SHA?.slice(0, 8) ||
+  `${DOVI_APP_VERSION}-${Date.now().toString(36)}`;
+
+function doviVersionManifestPlugin() {
+  const buildManifest = () =>
+    JSON.stringify(
+      {
+        version: DOVI_APP_VERSION,
+        buildId: DOVI_BUILD_ID,
+        builtAt: DOVI_BUILT_AT,
+        app: 'storefront',
+        swCacheName: 'dovi-pwa-cache-v7',
+      },
+      null,
+      2
+    );
+
+  return {
+    name: 'dovi-version-manifest',
+    configureServer(server: any) {
+      server.middlewares.use((req: any, res: any, next: any) => {
+        if (req.url && req.url.split('?')[0] === '/version.json') {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          res.end(buildManifest());
+          return;
+        }
+        next();
+      });
+    },
+    writeBundle(options: any) {
+      const outDir = options?.dir || path.resolve(import.meta.dirname, 'dist');
+      try {
+        fs.mkdirSync(outDir, { recursive: true });
+        fs.writeFileSync(path.join(outDir, 'version.json'), buildManifest(), 'utf-8');
+      } catch (err) {
+        console.warn('[dovi-version-manifest] Failed to write dist/version.json:', err);
+      }
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), doviSharedDeliveryDbPlugin()],
+  plugins: [react(), doviSharedDeliveryDbPlugin(), doviVersionManifestPlugin()],
+  define: {
+    __DOVI_APP_VERSION__: JSON.stringify(DOVI_APP_VERSION),
+    __DOVI_BUILD_ID__: JSON.stringify(DOVI_BUILD_ID),
+    __DOVI_BUILT_AT__: JSON.stringify(DOVI_BUILT_AT),
+  },
   resolve: {
     alias: {
       '@': `${import.meta.dirname}/src`,

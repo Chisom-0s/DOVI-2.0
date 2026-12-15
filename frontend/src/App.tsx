@@ -6,6 +6,7 @@ import { GiveawayProvider } from '@/contexts/GiveawayContext';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { PromptEngineProvider } from '@/contexts/PromptEngineContext';
 import { PWAInstallProvider } from '@/contexts/PWAInstallContext';
+import { AppUpdateProvider } from '@/contexts/AppUpdateContext';
 import AppRouter from '@/router';
 import SmartsuppChat from '@/components/common/SmartsuppChat';
 
@@ -21,28 +22,30 @@ export default function App() {
       <AuthProvider>
         <PromptEngineProvider>
           <PWAInstallProvider>
-            <CartProvider>
-              <GiveawayProvider>
-                <AppRouter />
-                <SmartsuppChat />
-                <Toaster
-                  position="top-right"
-                  gutter={8}
-                  toastOptions={{
-                    duration: 3500,
-                    style: {
-                      fontSize: '0.875rem',
-                      fontFamily: 'var(--font-sans)',
-                      maxWidth: '380px',
-                      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-                    },
-                    error: {
+            <AppUpdateProvider>
+              <CartProvider>
+                <GiveawayProvider>
+                  <AppRouter />
+                  <SmartsuppChat />
+                  <Toaster
+                    position="top-right"
+                    gutter={8}
+                    toastOptions={{
                       duration: 3500,
-                    },
-                  }}
-                />
-              </GiveawayProvider>
-            </CartProvider>
+                      style: {
+                        fontSize: '0.875rem',
+                        fontFamily: 'var(--font-sans)',
+                        maxWidth: '380px',
+                        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+                      },
+                      error: {
+                        duration: 3500,
+                      },
+                    }}
+                  />
+                </GiveawayProvider>
+              </CartProvider>
+            </AppUpdateProvider>
           </PWAInstallProvider>
         </PromptEngineProvider>
       </AuthProvider>

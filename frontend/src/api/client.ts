@@ -1,5 +1,13 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import type { APIError, AuthTokens } from '@/types';
+import {
+  APP_VERSION,
+  APP_BUILD_ID,
+  APP_VERSION_HEADER,
+  APP_BUILD_HEADER,
+  shouldAttachAppVersionHeaders,
+  dispatchUpgradeRequired,
+} from '@/utils/appVersion';
 
 // ============================================================
 // Token storage
@@ -123,6 +131,10 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = tokenStore.get();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (config.headers && shouldAttachAppVersionHeaders(config.url, config.baseURL)) {
+    config.headers[APP_VERSION_HEADER] = APP_VERSION;
+    config.headers[APP_BUILD_HEADER] = APP_BUILD_ID;
   }
   // If request data is FormData, remove Content-Type so Axios/browser automatically generates
   // 'multipart/form-data; boundary=----WebKitFormBoundary...'
@@ -251,6 +263,28 @@ apiClient.interceptors.response.use(
       } finally {
         isRefreshing = false;
       }
+    }
+
+    // 426 — backend mandatory critical upgrade required (Stage B backend enforcement readiness)
+    const errData = error.response?.data as any;
+    if (
+      error.response?.status === 426 ||
+      errData?.code === 'UPGRADE_REQUIRED' ||
+      errData?.code === 'CRITICAL_UPDATE_REQUIRED'
+    ) {
+      const minVersion =
+        errData?.min_supported_version ||
+        errData?.required_version ||
+        (error.response?.headers as any)?.['x-dovi-min-version'];
+      dispatchUpgradeRequired({
+        requiredVersion: errData?.latest_version || minVersion,
+        minSupportedVersion: minVersion,
+        message:
+          (typeof errData?.message === 'string' && errData.message) ||
+          'A critical DOVI update is required before continuing this action.',
+        releaseNotes: typeof errData?.release_notes === 'string' ? errData.release_notes : undefined,
+        source: 'backend-426',
+      });
     }
 
     // 403 — access denied
@@ -411,6 +445,34 @@ export function normalizeApiError(error: unknown): APIError {
           code: 'SERVER_ERROR',
         };
       }
+      // Handle backend HTTP 426 Upgrade Required (Stage B critical update enforcement readiness)
+      const responseData = error.response?.data as any;
+      if (
+        status === 426 ||
+        responseData?.code === 'UPGRADE_REQUIRED' ||
+        responseData?.code === 'CRITICAL_UPDATE_REQUIRED'
+      ) {
+        const minVersion =
+          responseData?.min_supported_version ||
+          responseData?.required_version ||
+          error.response?.headers?.['x-dovi-min-version'];
+        const upgradeMessage =
+          (typeof responseData?.message === 'string' && responseData.message) ||
+          'A critical DOVI update is required before continuing this action.';
+        dispatchUpgradeRequired({
+          requiredVersion: responseData?.latest_version || minVersion,
+          minSupportedVersion: minVersion,
+          message: upgradeMessage,
+          releaseNotes: responseData?.release_notes,
+          source: 'backend-426',
+        });
+        return {
+          error: true,
+          message: upgradeMessage,
+          code: 'UPGRADE_REQUIRED',
+        };
+      }
+
       if (status === 429) {
         return {
           error: true,

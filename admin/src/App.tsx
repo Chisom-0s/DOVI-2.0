@@ -30,6 +30,7 @@ const Save2OwnParticipantsPage = lazy(() => import('@/pages/Save2Own/Save2OwnPar
 const Save2OwnRefundsPage = lazy(() => import('@/pages/Save2Own/Save2OwnRefundsPage'));
 const PaymentAccountsPage = lazy(() => import('@/pages/PaymentAccounts/PaymentAccountsPage'));
 const EmailManagementPage = lazy(() => import('@/pages/EmailManagementPage'));
+const AppUpdatesPage = lazy(() => import('@/pages/AppUpdatesPage'));
 
 export default function App() {
   return (
@@ -71,6 +72,7 @@ export default function App() {
                 <Route path="reviews" element={<ReviewsPage />} />
                 <Route path="audit-logs" element={<AuditLogsPage />} />
                 <Route path="emails" element={<EmailManagementPage />} />
+                <Route path="app-updates" element={<AppUpdatesPage />} />
               </Route>
             </Routes>
           </Suspense>

@@ -1,6 +1,13 @@
 import axios, { AxiosError } from 'axios';
 import type { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import type { APIError, AuthTokens } from '@/types';
+import {
+  APP_VERSION,
+  APP_BUILD_ID,
+  APP_VERSION_HEADER,
+  APP_BUILD_HEADER,
+  shouldAttachAppVersionHeaders,
+} from '@/utils/appVersion';
 
 // ============================================================
 // Token storage (persisted in localStorage for Admin SPA)
@@ -117,6 +124,10 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = tokenStore.get();
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (config.headers && shouldAttachAppVersionHeaders(config.url, config.baseURL)) {
+    config.headers[APP_VERSION_HEADER] = APP_VERSION;
+    config.headers[APP_BUILD_HEADER] = APP_BUILD_ID;
   }
   // If request data is FormData, remove Content-Type so Axios/browser automatically generates
   // 'multipart/form-data; boundary=----WebKitFormBoundary...'

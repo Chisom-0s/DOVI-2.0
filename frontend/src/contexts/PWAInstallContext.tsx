@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePromptEngine } from '@/contexts/PromptEngineContext';
+import { sendAppCheckIn } from '@/api/releases';
 
 export const PWA_INSTALLED_STORAGE_KEY = 'dovi_pwa_installed';
 export const INSTALL_CONFIRMATION_TIMEOUT_MS = 15000;
@@ -771,6 +772,7 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
   const [guideMode, setGuideMode] = useState<PWAGuideMode>(() => platformInfo.platform);
 
   const isBusyRef = useRef(false);
+  const hasReportedInstallTelemetryRef = useRef(false);
   const installTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const installFlowStateRef = useRef<InstallFlowState>(installFlowState);
   installFlowStateRef.current = installFlowState;
@@ -808,6 +810,14 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
         setInstallFlowState('already-installed');
       } else {
         setInstallFlowState('installed');
+        if (!hasReportedInstallTelemetryRef.current) {
+          hasReportedInstallTelemetryRef.current = true;
+          void sendAppCheckIn({
+            event: 'INSTALL_COMPLETED',
+            installStatus: 'STANDALONE',
+            force: true,
+          });
+        }
       }
       acceptPrompt('pwa');
       registerEligibility('pwa', false);
