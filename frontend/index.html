@@ -30,10 +30,32 @@
     <meta name="twitter:image" content="https://dovishop.com/logo.jpg" />
 
     <!-- Favicon & PWA -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Dovi" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/logo-192.png" />
-    <link rel="apple-touch-icon" href="/logo-192.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/logo-192.png" />
     <link rel="manifest" href="/manifest.json" />
+
+    <!-- Early PWA install prompt buffer so beforeinstallprompt is never missed before React mounts -->
+    <script>
+      (function () {
+        window.__doviDeferredInstallPrompt = null;
+        window.__doviAppInstalled = false;
+        window.addEventListener('beforeinstallprompt', function (event) {
+          event.preventDefault();
+          window.__doviDeferredInstallPrompt = event;
+          window.dispatchEvent(new CustomEvent('dovi-pwa-prompt-captured'));
+        });
+        window.addEventListener('appinstalled', function () {
+          window.__doviDeferredInstallPrompt = null;
+          window.__doviAppInstalled = true;
+          window.dispatchEvent(new CustomEvent('dovi-pwa-installed'));
+        });
+      })();
+    </script>
 
     <!-- Performance & Preconnects -->
     <link rel="preconnect" href="https://dovi-2-0-backend.onrender.com" crossorigin />
@@ -546,9 +568,8 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js')
+          navigator.serviceWorker.register('/sw.js', { scope: '/' })
             .then((reg) => {
-              console.log('Service Worker registered:', reg.scope);
               reg.update();
             })
             .catch((err) => console.error('Service Worker registration failed:', err));

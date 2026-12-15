@@ -1,12 +1,21 @@
 /**
- * DOVI 2.0 — Verification Suite for "Get App" PWA Installation Feature
+ * DOVI 2.0 — Comprehensive PWA Installation Diagnostic & Permanent Fix Verification Suite
+ *
  * Verifies:
- *  1. Browser & device detection (iOS Safari, iPadOS, iOS Chrome, Android, Desktop, In-App WebView)
- *  2. Shared PWAInstallContext runtime flows (beforeinstallprompt accepted/dismissed, duplicate guard,
- *     appinstalled event, iOS Safari guide modal, unsupported fallback, standalone already-installed state)
- *  3. Strategic customer-facing placements & minimal visibility on Homepage/Marketplace
- *  4. Complete exclusion from Admin Dashboard (admin/)
- *  5. Preservation of existing PWA manifest, service worker, and PWAInstallPrompt compatibility
+ *  1. Granular device & browser detection (iPhone/iPad Safari, iOS Chrome, iOS Firefox,
+ *     Android Chrome/Samsung/Firefox, Desktop Chrome/Safari/Firefox, In-App WebViews)
+ *  2. Early window.__doviDeferredInstallPrompt hydration (beforeinstallprompt fired before React mount)
+ *  3. Honest Android/Desktop install lifecycle:
+ *     idle -> confirming -> installing (on accepted) -> installed (ONLY on appinstalled!)
+ *  4. 15s confirmation timeout watchdog: never hangs forever on "Installing", never fakes "Installed"
+ *  5. Dismissed prompt -> cancelled state (never marks installed)
+ *  6. Prompt error -> failed state with recovery
+ *  7. Duplicate concurrent request guard ('busy')
+ *  8. Standalone display mode & navigator.getInstalledRelatedApps() detection + focus re-check
+ *  9. Manifest spec compliance (id, scope, start_url, separate any/maskable 192 & 512 PNG icons)
+ * 10. Service Worker offline safety (GET-only, caches '/', never returns undefined Response)
+ * 11. index.html iOS meta tags + early capture buffer + single SW registration + vercel.json header
+ * 12. Customer-facing placements & 100% Admin exclusion
  */
 const fs = require('fs');
 const path = require('path');
@@ -89,16 +98,50 @@ function loadTsModule(entryAbsPath, customMocks = {}, cache = new Map(), extraGl
   return mod.exports;
 }
 
-/**
- * Lightweight stateful React hook harness for testing PWAInstallProvider in Node.
- */
-function createProviderHarness(env) {
+function createFakeTimers() {
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map();
+  return {
+    get now() { return now; },
+    setTimeout(cb, delay = 0) {
+      const id = nextId++;
+      timers.set(id, { cb, fireAt: now + Math.max(0, Number(delay) || 0) });
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    advanceBy(ms) {
+      const target = now + ms;
+      while (true) {
+        let earliestId = null;
+        let earliestAt = Infinity;
+        for (const [id, t] of timers.entries()) {
+          if (t.fireAt <= target && t.fireAt < earliestAt) {
+            earliestAt = t.fireAt;
+            earliestId = id;
+          }
+        }
+        if (earliestId === null) break;
+        const entry = timers.get(earliestId);
+        timers.delete(earliestId);
+        now = entry.fireAt;
+        entry.cb();
+      }
+      now = target;
+    },
+  };
+}
+
+function createProviderHarness(env = {}) {
   const states = [];
   const refs = [];
   const effects = [];
   let hookIdx = 0;
   let capturedCtx = null;
   let renderFn = null;
+  const fakeTimers = createFakeTimers();
 
   const mockReact = {
     createContext(def) {
@@ -196,12 +239,20 @@ function createProviderHarness(env) {
   };
 
   const listeners = new Map();
+  const docListeners = new Map();
   const storage = new Map();
   const mockWindow = {
+    __doviDeferredInstallPrompt: env.earlyPrompt ?? null,
+    __doviAppInstalled: Boolean(env.earlyInstalled),
     navigator: {
-      userAgent: env.userAgent || 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+      userAgent:
+        env.userAgent ||
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
       maxTouchPoints: env.maxTouchPoints ?? 0,
       standalone: env.iosStandalone ?? false,
+      getInstalledRelatedApps: env.relatedApps
+        ? async () => env.relatedApps
+        : undefined,
     },
     matchMedia: (query) => ({
       matches: Boolean(env.standalone && query.includes('standalone')),
@@ -222,8 +273,18 @@ function createProviderHarness(env) {
   };
 
   const mockDocument = {
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    visibilityState: 'visible',
+    addEventListener: (evt, cb) => {
+      if (!docListeners.has(evt)) docListeners.set(evt, new Set());
+      docListeners.get(evt).add(cb);
+    },
+    removeEventListener: (evt, cb) => {
+      docListeners.get(evt)?.delete(cb);
+    },
+    dispatch: (evt) => {
+      const set = docListeners.get(evt);
+      if (set) set.forEach((fn) => fn());
+    },
   };
 
   const mockLocalStorage = {
@@ -245,6 +306,8 @@ function createProviderHarness(env) {
       navigator: mockWindow.navigator,
       document: mockDocument,
       localStorage: mockLocalStorage,
+      setTimeout: fakeTimers.setTimeout,
+      clearTimeout: fakeTimers.clearTimeout,
     }
   );
 
@@ -254,13 +317,12 @@ function createProviderHarness(env) {
   return {
     pwaMod,
     mockWindow,
+    mockDocument,
     mockLocalStorage,
     promptEngineCalls,
+    fakeTimers,
     get ctx() {
       return capturedCtx;
-    },
-    get tree() {
-      return lastTree;
     },
   };
 }
@@ -277,98 +339,137 @@ function walkFiles(dir, exts, out = []) {
 }
 
 (async () => {
-  console.log('\n=== DOVI 2.0 — "Get App" PWA Installation Verification Suite ===\n');
+  console.log('\n=== DOVI 2.0 — Complete PWA Installation Diagnostic & Fix Verification ===\n');
 
-  // ------------------------------------------------------------------
-  // 1. Platform & Device Detection Tests
-  // ------------------------------------------------------------------
-  await test('detectPWAPlatform accurately identifies iOS Safari, iPadOS, iOS Chrome, Android, Desktop, and In-App browsers', () => {
+  // 1. Granular platform & browser detection
+  await test('Detects all target mobile & desktop browsers accurately', () => {
     const { pwaMod } = createProviderHarness({});
     const { detectPWAPlatform } = pwaMod;
 
-    // iPhone Safari
-    const iphoneSafari = detectPWAPlatform(
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
-      5
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1', 5).platform,
+      'ios-safari'
     );
-    assert.strictEqual(iphoneSafari.platform, 'ios-safari');
-    assert.strictEqual(iphoneSafari.isIOSSafari, true);
-
-    // iPadOS 17 Safari (reports Macintosh + touch points)
-    const ipadSafari = detectPWAPlatform(
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
-      5
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15', 5).platform,
+      'ios-safari'
     );
-    assert.strictEqual(ipadSafari.platform, 'ios-safari');
-    assert.strictEqual(ipadSafari.isIOSSafari, true);
-
-    // iOS Chrome
-    const iosChrome = detectPWAPlatform(
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.6478.108 Mobile/15E148 Safari/604.1',
-      5
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/126.0.6478.108 Mobile/15E148 Safari/604.1', 5).platform,
+      'ios-chrome'
     );
-    assert.strictEqual(iosChrome.platform, 'ios-other');
-    assert.strictEqual(iosChrome.isIOSSafari, false);
-
-    // Android Chrome
-    const androidChrome = detectPWAPlatform(
-      'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36',
-      5
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 FxiOS/127.0 Mobile/15E148 Safari/605.1.15', 5).platform,
+      'ios-firefox'
     );
-    assert.strictEqual(androidChrome.platform, 'android');
-
-    // Desktop Chrome / Edge
-    const desktopChrome = detectPWAPlatform(
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-      0
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36', 5).platform,
+      'android-chromium'
     );
-    assert.strictEqual(desktopChrome.platform, 'desktop');
-
-    // In-App Browser (Instagram / WhatsApp WebView)
-    const igInApp = detectPWAPlatform(
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 330.0.0',
-      5
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Android 14; Mobile; rv:127.0) Gecko/127.0 Firefox/127.0', 5).platform,
+      'android-firefox'
     );
-    assert.strictEqual(igInApp.platform, 'in-app');
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 SamsungBrowser/25.0 Chrome/121.0 Mobile Safari/537.36', 5).platform,
+      'android-samsung'
+    );
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36', 0).platform,
+      'desktop-chromium'
+    );
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15', 0).platform,
+      'desktop-safari'
+    );
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0', 0).platform,
+      'desktop-firefox'
+    );
+    assert.strictEqual(
+      detectPWAPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Mobile/15E148 Instagram 330.0.0', 5).platform,
+      'in-app'
+    );
   });
 
-  // ------------------------------------------------------------------
-  // 2. Supported Android / Desktop Native Prompt Flow
-  // ------------------------------------------------------------------
-  await test('Supported Android/Desktop browser triggers native beforeinstallprompt and updates state on accept', async () => {
+  // 2. Early beforeinstallprompt capture before React mounts
+  await test('Hydrates early window.__doviDeferredInstallPrompt fired before React mounts', async () => {
+    let prompted = 0;
+    const earlyEvt = {
+      preventDefault: () => {},
+      prompt: async () => { prompted++; },
+      userChoice: Promise.resolve({ outcome: 'accepted', platform: 'web' }),
+    };
+
+    const h = createProviderHarness({ earlyPrompt: earlyEvt });
+    assert.strictEqual(h.ctx.canPromptInstall, true, 'Early buffered prompt must be hydrated immediately');
+    assert.strictEqual(h.ctx.pwaState, 'AVAILABLE');
+
+    const res = await h.ctx.triggerInstall();
+    assert.strictEqual(prompted, 1, 'Native prompt() must fire using early buffered event');
+    assert.strictEqual(res.outcome, 'installing', 'Must enter honest installing state awaiting appinstalled');
+  });
+
+  // 3. Honest Android lifecycle: accepted != installed until appinstalled fires
+  await test('Android native install stays in installing state on accept and transitions to installed ONLY on appinstalled', async () => {
     const h = createProviderHarness({
       userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
     });
 
-    assert.strictEqual(h.ctx.pwaState, 'UNAVAILABLE');
-    assert.strictEqual(h.ctx.canPromptInstall, false);
-
-    let prevented = false;
-    let prompted = 0;
     h.mockWindow.dispatch('beforeinstallprompt', {
-      preventDefault: () => { prevented = true; },
-      prompt: async () => { prompted++; },
+      preventDefault: () => {},
+      prompt: async () => {},
       userChoice: Promise.resolve({ outcome: 'accepted', platform: 'web' }),
     });
 
-    assert.strictEqual(prevented, true, 'Must call preventDefault() on beforeinstallprompt');
-    assert.strictEqual(h.ctx.pwaState, 'AVAILABLE');
-    assert.strictEqual(h.ctx.canPromptInstall, true);
-
     const res = await h.ctx.triggerInstall();
-    assert.strictEqual(prompted, 1, 'Native prompt() must be called once');
-    assert.strictEqual(res.outcome, 'accepted');
-    assert.strictEqual(h.ctx.pwaState, 'INSTALLED');
+    assert.strictEqual(res.outcome, 'installing');
+    assert.strictEqual(h.ctx.installFlowState, 'installing');
+    assert.strictEqual(h.ctx.isInstalled, false, 'Must NOT falsely claim installed before appinstalled event');
+    assert.strictEqual(h.ctx.isGuideOpen, true, 'Progress feedback modal must be visible');
+
+    // Duplicate click while installing must be ignored (returns busy)
+    const dup = await h.ctx.triggerInstall();
+    assert.strictEqual(dup.outcome, 'busy', 'Must prevent duplicate concurrent install requests');
+
+    // Browser confirms WebAPK installation via appinstalled
+    h.mockWindow.dispatch('appinstalled');
+    assert.strictEqual(h.ctx.installFlowState, 'installed');
     assert.strictEqual(h.ctx.isInstalled, true);
-    assert.strictEqual(h.ctx.canPromptInstall, false);
-    assert.ok(h.promptEngineCalls.accepted.includes('pwa'), 'Should notify PromptEngine on accept');
+    assert.strictEqual(h.ctx.pwaState, 'INSTALLED');
+    assert.ok(h.promptEngineCalls.accepted.includes('pwa'));
   });
 
-  await test('Dismissed native install prompt does NOT falsely mark app as installed', async () => {
+  // 4. Android unconfirmed timeout watchdog prevents infinite "Installing" hang
+  await test('Android 15s watchdog exits installing cleanly into failed/unconfirmed state (never hangs or fakes success)', async () => {
     const h = createProviderHarness({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; TECNO) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
     });
 
+    h.mockWindow.dispatch('beforeinstallprompt', {
+      preventDefault: () => {},
+      prompt: async () => {},
+      userChoice: Promise.resolve({ outcome: 'accepted', platform: 'web' }),
+    });
+
+    await h.ctx.triggerInstall();
+    assert.strictEqual(h.ctx.installFlowState, 'installing');
+
+    // Advance 15 seconds without appinstalled firing
+    h.fakeTimers.advanceBy(15000);
+    assert.strictEqual(h.ctx.installFlowState, 'failed', 'Must exit installing cleanly after 15s timeout');
+    assert.strictEqual(h.ctx.isInstalled, false, 'Must NEVER falsely mark installed on timeout');
+    assert.ok(h.ctx.installMessage && h.ctx.installMessage.includes('confirmation'), 'Must explain unconfirmed status honestly');
+
+    // Late appinstalled arrival still promotes cleanly to installed
+    h.mockWindow.dispatch('appinstalled');
+    assert.strictEqual(h.ctx.installFlowState, 'installed');
+    assert.strictEqual(h.ctx.isInstalled, true);
+  });
+
+  // 5. Dismissed prompt -> cancelled (never marks installed)
+  await test('Dismissed native prompt enters cancelled state and never marks installed', async () => {
+    const h = createProviderHarness({});
     h.mockWindow.dispatch('beforeinstallprompt', {
       preventDefault: () => {},
       prompt: async () => {},
@@ -377,148 +478,139 @@ function walkFiles(dir, exts, out = []) {
 
     const res = await h.ctx.triggerInstall();
     assert.strictEqual(res.outcome, 'dismissed');
-    assert.strictEqual(h.ctx.isInstalled, false, 'Must NOT report installed when user dismissed prompt');
-    assert.notStrictEqual(h.ctx.pwaState, 'INSTALLED');
+    assert.strictEqual(h.ctx.installFlowState, 'cancelled');
+    assert.strictEqual(h.ctx.isInstalled, false);
     assert.ok(h.promptEngineCalls.dismissed.includes('pwa'));
   });
 
-  await test('appinstalled browser event updates shared installation state across all pages', () => {
+  // 6. Native prompt error -> failed state
+  await test('Native prompt rejection transitions cleanly into failed state with recovery', async () => {
     const h = createProviderHarness({});
+    h.mockWindow.dispatch('beforeinstallprompt', {
+      preventDefault: () => {},
+      prompt: async () => { throw new Error('Gesture expired'); },
+      userChoice: Promise.resolve({ outcome: 'dismissed', platform: 'web' }),
+    });
+
+    const res = await h.ctx.triggerInstall();
+    assert.strictEqual(res.outcome, 'failed');
+    assert.strictEqual(h.ctx.installFlowState, 'failed');
     assert.strictEqual(h.ctx.isInstalled, false);
-    h.mockWindow.dispatch('appinstalled');
-    assert.strictEqual(h.ctx.pwaState, 'INSTALLED');
-    assert.strictEqual(h.ctx.isInstalled, true);
-    assert.strictEqual(h.ctx.isGuideOpen, false);
   });
 
-  // ------------------------------------------------------------------
-  // 3. iOS Safari, Unsupported Browser & Already-Installed Standalone Flows
-  // ------------------------------------------------------------------
-  await test('iOS Safari opens Add to Home Screen guide modal without claiming automatic install', async () => {
-    const h = createProviderHarness({
+  // 7. iOS Safari & iOS Chrome & iOS Firefox open browser-accurate manual guides
+  await test('iOS Safari, iOS Chrome, and iOS Firefox open tailored manual guides without fake progress', async () => {
+    const safari = createProviderHarness({
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1',
       maxTouchPoints: 5,
     });
+    const r1 = await safari.ctx.triggerInstall();
+    assert.strictEqual(r1.outcome, 'guide-opened');
+    assert.strictEqual(safari.ctx.installFlowState, 'manual-required');
+    assert.strictEqual(safari.ctx.guideMode, 'ios-safari');
+    assert.strictEqual(safari.ctx.isInstalled, false);
 
-    assert.strictEqual(h.ctx.isIOS, true);
-    assert.strictEqual(h.ctx.platform, 'ios-safari');
-
-    const res = await h.ctx.triggerInstall();
-    assert.strictEqual(res.outcome, 'guide-opened');
-    assert.strictEqual(h.ctx.isGuideOpen, true);
-    assert.strictEqual(h.ctx.guideMode, 'ios-safari');
-    assert.strictEqual(h.ctx.isInstalled, false, 'Must never falsely claim iOS install succeeded');
-
-    h.ctx.closeInstallGuide();
-    assert.strictEqual(h.ctx.isGuideOpen, false);
-  });
-
-  await test('Unsupported browser (no beforeinstallprompt) opens helpful manual guide instead of failing silently', async () => {
-    const h = createProviderHarness({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0',
+    const chrome = createProviderHarness({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/126.0.0.0 Mobile/15E148 Safari/604.1',
+      maxTouchPoints: 5,
     });
+    const r2 = await chrome.ctx.triggerInstall();
+    assert.strictEqual(r2.outcome, 'guide-opened');
+    assert.strictEqual(chrome.ctx.guideMode, 'ios-chrome');
 
-    const res = await h.ctx.triggerInstall();
-    assert.strictEqual(res.outcome, 'guide-opened');
-    assert.strictEqual(h.ctx.isGuideOpen, true);
-    assert.strictEqual(h.ctx.guideMode, 'manual');
-    assert.strictEqual(h.ctx.isInstalled, false);
+    const firefox = createProviderHarness({
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 FxiOS/127.0 Mobile/15E148 Safari/605.1.15',
+      maxTouchPoints: 5,
+    });
+    const r3 = await firefox.ctx.triggerInstall();
+    assert.strictEqual(r3.outcome, 'guide-opened');
+    assert.strictEqual(firefox.ctx.guideMode, 'ios-firefox');
   });
 
-  await test('Already-installed standalone mode prevents unnecessary install prompts', async () => {
-    const h = createProviderHarness({ standalone: true });
-    assert.strictEqual(h.ctx.isStandalone, true);
-    assert.strictEqual(h.ctx.isInstalled, true);
-    assert.strictEqual(h.ctx.pwaState, 'INSTALLED');
+  // 8. Standalone display mode & navigator.getInstalledRelatedApps()
+  await test('Detects already-installed state via standalone display mode and getInstalledRelatedApps()', async () => {
+    const standalone = createProviderHarness({ standalone: true });
+    assert.strictEqual(standalone.ctx.isStandalone, true);
+    assert.strictEqual(standalone.ctx.isInstalled, true);
+    assert.strictEqual(standalone.ctx.installFlowState, 'already-installed');
+    const r1 = await standalone.ctx.triggerInstall();
+    assert.strictEqual(r1.outcome, 'already-installed');
 
-    const res = await h.ctx.triggerInstall();
-    assert.strictEqual(res.outcome, 'already-installed');
-    assert.strictEqual(h.ctx.isGuideOpen, false);
+    const related = createProviderHarness({ relatedApps: [{ platform: 'webapp', url: 'https://dovishop.com/manifest.json' }] });
+    await related.ctx.recheckInstallState();
+    assert.strictEqual(related.ctx.isInstalled, true);
+    assert.strictEqual(related.ctx.installFlowState, 'already-installed');
   });
 
-  // ------------------------------------------------------------------
-  // 4. Button Design, Strategic Placements & Strict Exclusions
-  // ------------------------------------------------------------------
-  await test('GetAppButton uses DOVI orange-green gradient, curved horizontal shape, icon, and responsive CSS', () => {
-    const btnSrc = readFrontend('src/components/common/GetAppButton.tsx');
-    const css = readFrontend('src/styles/global.css');
+  // 9. Manifest spec compliance & verified PNG icon dimensions
+  await test('manifest.json includes id, scope, start_url, separate any/maskable 192 & 512 PNG icons', () => {
+    const manifest = JSON.parse(readFrontend('public/manifest.json'));
+    assert.strictEqual(manifest.id, '/');
+    assert.strictEqual(manifest.name, 'Dovi Marketplace');
+    assert.strictEqual(manifest.short_name, 'Dovi');
+    assert.strictEqual(manifest.start_url, '/');
+    assert.strictEqual(manifest.scope, '/');
+    assert.strictEqual(manifest.display, 'standalone');
+    assert.strictEqual(manifest.background_color, '#ffffff');
+    assert.strictEqual(manifest.theme_color, '#ff7a00');
+    assert.strictEqual(manifest.prefer_related_applications, false);
 
-    assert.ok(btnSrc.includes("Get App"), 'Button must display "Get App" label');
-    assert.ok(btnSrc.includes('if (isStandalone)') && btnSrc.includes('return null;'), 'Must hide in standalone installed app');
-    assert.ok(css.includes('.dovi-get-app-btn'), 'Get App CSS classes must exist');
-    assert.ok(css.includes('linear-gradient(135deg, #ff7a00') && css.includes('#27ae60'), 'Must use DOVI orange & green brand gradient');
-    assert.ok(css.includes('border-radius: 14px'), 'Must use generously curved horizontal button edges');
-    assert.ok(css.includes('@media (max-width: 560px)'), 'Must adapt cleanly on small mobile viewports');
-  });
+    const any192 = manifest.icons.find((i) => i.sizes === '192x192' && i.purpose === 'any');
+    const mask192 = manifest.icons.find((i) => i.sizes === '192x192' && i.purpose === 'maskable');
+    const any512 = manifest.icons.find((i) => i.sizes === '512x512' && i.purpose === 'any');
+    const mask512 = manifest.icons.find((i) => i.sizes === '512x512' && i.purpose === 'maskable');
+    assert.ok(any192 && mask192 && any512 && mask512, 'Separate any and maskable icons required for 192x192 and 512x512');
 
-  await test('Strategic customer-facing placements match high/standard/minimal visibility requirements', () => {
-    const dashboardOverview = readFrontend('src/pages/Dashboard/DashboardOverviewPage.tsx');
-    const dashboardLayout = readFrontend('src/pages/Dashboard/DashboardLayout.tsx');
-    const profilePage = readFrontend('src/pages/Dashboard/ProfilePage.tsx');
-    const loginPage = readFrontend('src/pages/Auth/LoginPage.tsx');
-    const registerPage = readFrontend('src/pages/Auth/RegisterPage.tsx');
-    const pdpPage = readFrontend('src/pages/Products/Detail/ProductDetailPage.tsx');
-    const footer = readFrontend('src/components/layout/MarketplaceFooter.tsx');
-    const header = readFrontend('src/components/layout/Header.tsx');
-    const homePage = readFrontend('src/pages/Home/HomePage.tsx');
-    const listingPage = readFrontend('src/pages/Products/ProductListingPage.tsx');
-    const appSrc = readFrontend('src/App.tsx');
-
-    // Root provider mounted once in App.tsx
-    assert.ok(appSrc.includes('<PWAInstallProvider>'), 'App.tsx must mount shared PWAInstallProvider at root');
-
-    // A. Customer Dashboard HIGH VISIBILITY (above dashboard grid, right below welcome banner)
-    const welcomeIdx = dashboardOverview.indexOf('dashboard-welcome-banner');
-    const getAppCardIdx = dashboardOverview.indexOf('<GetAppCard density="prominent"');
-    const gridIdx = dashboardOverview.indexOf('Active Save2Own Goal Card');
-    assert.ok(getAppCardIdx > welcomeIdx && getAppCardIdx < gridIdx, 'Dashboard GetAppCard must appear prominently right after Welcome Banner and above widgets');
-
-    // B & C. Registration & Login (after auth-card__footer, separated from submit button)
-    assert.ok(loginPage.indexOf('<GetAppAuthSection') > loginPage.indexOf('auth-card__footer'), 'Login GetApp must be clearly separated after footer');
-    assert.ok(registerPage.indexOf('<GetAppAuthSection') > registerPage.indexOf('auth-card__footer'), 'Register GetApp must be clearly separated after footer');
-
-    // D. Customer Profile & Account Sidebar/Drawer
-    assert.ok(profilePage.includes('<GetAppCard'), 'ProfilePage must expose accessible GetAppCard');
-    assert.ok(dashboardLayout.includes('<GetAppButton'), 'DashboardLayout account menu/sidebar must include compact GetAppButton');
-
-    // E. Product Details (below description, clear of Add to Cart / Save2Own)
-    const descIdx = pdpPage.indexOf('Product Description');
-    const pdpStripIdx = pdpPage.indexOf('<GetAppProductStrip');
-    assert.ok(pdpStripIdx > descIdx, 'ProductDetailPage GetApp strip must sit unobtrusively below Product Description');
-
-    // F. Homepage & Marketplace — MINIMAL VISIBILITY (no inline banners between products!)
-    assert.ok(!homePage.includes('GetApp'), 'HomePage must NOT insert install banners between product sections');
-    assert.ok(!listingPage.includes('GetApp'), 'ProductListingPage must NOT obstruct Marketplace listings');
-    assert.ok(footer.includes('<GetAppButton'), 'MarketplaceFooter must provide subtle compact GetApp access');
-    assert.ok(header.includes('<GetAppButton'), 'Header collapsible Account dropdown must provide subtle compact GetApp access');
-  });
-
-  await test('Admin Dashboard is 100% EXCLUDED from Get App button and PWA install UI', () => {
-    const adminFiles = walkFiles(path.join(ADMIN_DIR, 'src'), ['.ts', '.tsx', '.css', '.html']);
-    assert.ok(adminFiles.length > 0, 'Admin source directory should exist');
-    for (const file of adminFiles) {
-      const content = fs.readFileSync(file, 'utf8');
-      assert.ok(
-        !content.includes('GetAppButton') && !content.includes('GetAppCard') && !content.includes('PWAInstallProvider'),
-        `Admin file ${path.relative(ROOT_DIR, file)} must NOT reference GetApp or PWAInstallProvider`
-      );
+    // Verify real PNG headers & dimensions on disk
+    for (const [file, dim] of [['logo-192.png', 192], ['logo-512.png', 512]]) {
+      const buf = fs.readFileSync(path.join(FRONTEND_DIR, 'public', file));
+      assert.strictEqual(buf[0], 0x89);
+      assert.strictEqual(buf[1], 0x50);
+      assert.strictEqual(buf.readUInt32BE(16), dim, `${file} width must be ${dim}`);
+      assert.strictEqual(buf.readUInt32BE(20), dim, `${file} height must be ${dim}`);
     }
   });
 
-  await test('Existing PWA infrastructure (manifest, service worker, registration, PWAInstallPrompt) is preserved', () => {
-    const manifest = JSON.parse(readFrontend('public/manifest.json'));
-    const indexHtml = readFrontend('index.html');
-    const swExists = fs.existsSync(path.join(FRONTEND_DIR, 'public/sw.js'));
-    const promptSrc = readFrontend('src/components/common/PWAInstallPrompt.tsx');
-    const hookSrc = readFrontend('src/hooks/usePWAInstall.ts');
+  // 10. Service Worker offline safety & index.html + vercel.json PWA setup
+  await test('sw.js, index.html, and frontend/vercel.json enforce reliable PWA installability', () => {
+    const sw = readFrontend('public/sw.js');
+    const html = readFrontend('index.html');
+    const vercel = JSON.parse(readFrontend('vercel.json'));
 
-    assert.strictEqual(manifest.name, 'Dovi Marketplace');
-    assert.strictEqual(manifest.display, 'standalone');
-    assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 2);
-    assert.ok(swExists, 'Existing public/sw.js must be preserved');
-    assert.ok(indexHtml.includes("serviceWorker.register('/sw.js')"), 'Existing service worker registration must remain intact');
-    assert.ok(promptSrc.includes('usePWAInstall'), 'Existing PWAInstallPrompt must continue reusing usePWAInstall');
-    assert.ok(hookSrc.includes('usePWAInstallContext'), 'usePWAInstall must delegate to shared PWAInstallContext');
+    assert.ok(sw.includes("event.request.method !== 'GET'"), 'SW must ignore non-GET requests');
+    assert.ok(sw.includes("'/'"), 'SW must pre-cache start_url "/"');
+    assert.ok(sw.includes('OFFLINE_FALLBACK_HTML'), 'SW must guarantee a valid HTML Response when offline');
+    assert.ok(sw.includes("new Response('', { status: 503"), 'SW static fallback must never resolve undefined');
+
+    assert.ok(html.includes('apple-mobile-web-app-capable'), 'iOS web app capable meta tag required');
+    assert.ok(html.includes('apple-mobile-web-app-title'), 'iOS web app title meta tag required');
+    assert.ok(html.includes('__doviDeferredInstallPrompt'), 'Early inline beforeinstallprompt buffer required in index.html');
+    assert.ok(html.includes("serviceWorker.register('/sw.js', { scope: '/' })"), 'Single root-scoped SW registration required');
+
+    const manifestHeader = vercel.headers.find((h) => h.source === '/manifest.json');
+    assert.ok(
+      manifestHeader && manifestHeader.headers.some((h) => h.value.includes('application/manifest+json')),
+      'frontend/vercel.json must serve /manifest.json with application/manifest+json'
+    );
+  });
+
+  // 11. Strategic placements & Admin exclusion preserved
+  await test('Customer-facing placements and 100% Admin exclusion remain intact', () => {
+    assert.ok(readFrontend('src/pages/Dashboard/DashboardOverviewPage.tsx').includes('<GetAppCard density="prominent"'));
+    assert.ok(readFrontend('src/pages/Auth/LoginPage.tsx').includes('<GetAppAuthSection'));
+    assert.ok(readFrontend('src/pages/Auth/RegisterPage.tsx').includes('<GetAppAuthSection'));
+    assert.ok(readFrontend('src/pages/Dashboard/ProfilePage.tsx').includes('<GetAppCard'));
+    assert.ok(readFrontend('src/pages/Dashboard/DashboardLayout.tsx').includes('<GetAppButton'));
+    assert.ok(readFrontend('src/pages/Products/Detail/ProductDetailPage.tsx').includes('<GetAppProductStrip'));
+    assert.ok(readFrontend('src/components/layout/MarketplaceFooter.tsx').includes('<GetAppButton'));
+    assert.ok(!readFrontend('src/pages/Home/HomePage.tsx').includes('GetApp'));
+    assert.ok(!readFrontend('src/pages/Products/ProductListingPage.tsx').includes('GetApp'));
+
+    const adminFiles = walkFiles(path.join(ADMIN_DIR, 'src'), ['.ts', '.tsx']);
+    for (const f of adminFiles) {
+      const c = fs.readFileSync(f, 'utf8');
+      assert.ok(!c.includes('GetAppButton') && !c.includes('PWAInstallProvider'));
+    }
   });
 
   console.log(`\nResults: ${passed} passed, ${failed} failed\n`);

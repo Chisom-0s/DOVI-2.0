@@ -30,7 +30,7 @@ export function GetAppButton({
   className = '',
   style,
 }: GetAppButtonProps) {
-  const { isInstalled, isStandalone, isPrompting, triggerInstall } = usePWAInstall();
+  const { isInstalled, isStandalone, isPrompting, installFlowState, triggerInstall } = usePWAInstall();
 
   // Never show an install prompt inside the already-installed standalone app
   if (isStandalone) {
@@ -72,6 +72,15 @@ export function GetAppButton({
 
   const iconSize = variant === 'prominent' ? 19 : variant === 'compact' ? 15 : 17;
 
+  const buttonLabel =
+    installFlowState === 'preparing'
+      ? 'Preparing...'
+      : installFlowState === 'confirming'
+      ? 'Confirm...'
+      : installFlowState === 'installing'
+      ? 'Installing...'
+      : 'Get App';
+
   return (
     <button
       type="button"
@@ -83,25 +92,27 @@ export function GetAppButton({
       style={style}
     >
       <span className="dovi-get-app-btn__icon" aria-hidden="true">
-        <svg
-          width={iconSize}
-          height={iconSize}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <rect x="5" y="2" width="14" height="20" rx="3" ry="3" />
-          <path d="M12 7v7" />
-          <polyline points="9 11.5 12 14.5 15 11.5" />
-          <line x1="9.5" y1="18" x2="14.5" y2="18" />
-        </svg>
+        {isPrompting ? (
+          <span className="dovi-get-app-btn__spinner" />
+        ) : (
+          <svg
+            width={iconSize}
+            height={iconSize}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="5" y="2" width="14" height="20" rx="3" ry="3" />
+            <path d="M12 7v7" />
+            <polyline points="9 11.5 12 14.5 15 11.5" />
+            <line x1="9.5" y1="18" x2="14.5" y2="18" />
+          </svg>
+        )}
       </span>
-      <span className="dovi-get-app-btn__label">
-        {isPrompting ? 'Opening...' : 'Get App'}
-      </span>
+      <span className="dovi-get-app-btn__label">{buttonLabel}</span>
     </button>
   );
 }

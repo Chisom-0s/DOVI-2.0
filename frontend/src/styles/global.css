@@ -2164,7 +2164,8 @@ html, body {
 
 .dovi-pwa-modal-footer {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 8px;
   padding-top: 4px;
 }
 
@@ -2179,4 +2180,127 @@ html, body {
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.dovi-pwa-modal-done-btn:active {
+  transform: scale(0.98);
+}
+
+.dovi-pwa-modal-secondary-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: 1px solid #d1d5db;
+  background-color: #ffffff;
+  color: #374151;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.dovi-pwa-modal-secondary-btn:hover {
+  background-color: #f9fafb;
+}
+
+/* Honest Indeterminate Installation Progress Bar & Status Panels */
+@keyframes doviPwaIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes doviGetAppSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.dovi-get-app-btn__spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: doviGetAppSpin 0.75s linear infinite;
+  display: inline-block;
+}
+
+.dovi-pwa-status-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 18px 16px;
+  border-radius: 14px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.dovi-pwa-status-panel--success {
+  background-color: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.dovi-pwa-status-panel--warn {
+  background-color: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.dovi-pwa-status-panel--neutral {
+  background-color: #f9fafb;
+  border-color: #e5e7eb;
+}
+
+.dovi-pwa-status-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dovi-pwa-status-icon--success {
+  background: linear-gradient(135deg, #27ae60 0%, #16a34a 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(39, 174, 96, 0.25);
+}
+
+.dovi-pwa-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 9999px;
+  background-color: #e2e8f0;
+  overflow: hidden;
+  position: relative;
+}
+
+.dovi-pwa-progress-bar {
+  width: 40%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #ff7a00 0%, #f97316 50%, #27ae60 100%);
+  animation: doviPwaIndeterminate 1.35s ease-in-out infinite;
+}
+
+.dovi-pwa-status-label {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+  line-height: 1.4;
+}
+
+.dovi-pwa-status-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: #4b5563;
+  line-height: 1.45;
 }
