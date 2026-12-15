@@ -176,36 +176,55 @@ export const PromptEngineProvider = ({ children }: { children: React.ReactNode }
   const dismissPrompt = useCallback((type: PromptType) => {
     const config = PROMPT_CONFIG[type];
     const cooldownMs = (config as any)?.cooldownHours ? (config as any).cooldownHours * 60 * 60 * 1000 : 0;
-    
-    const currentState = promptStates?.[type] || defaultPromptState;
-    const pwaState = promptStates?.pwa || defaultPromptState;
+    const now = Date.now();
 
-    // For PWA, progressively increase cooldown based on promptCount
-    let finalCooldownMs = cooldownMs;
-    if (type === 'pwa' && (pwaState?.promptCount || 0) > 0) {
-      if (pwaState.promptCount === 1) finalCooldownMs = 24 * 60 * 60 * 1000; // 24 hours
-      else if (pwaState.promptCount === 2) finalCooldownMs = 3 * 24 * 60 * 60 * 1000; // 3 days
-      else finalCooldownMs = 7 * 24 * 60 * 60 * 1000; // 7 days
-    }
+    setPromptStates(prev => {
+      const currentState = prev?.[type] || defaultPromptState;
+      const pwaState = prev?.pwa || defaultPromptState;
 
-    updatePromptState(type, {
-      status: 'DECLINED',
-      lastShownAt: Date.now(),
-      nextEligibleAt: Date.now() + finalCooldownMs,
-      promptCount: (currentState?.promptCount || 0) + 1
+      // For PWA, progressively increase cooldown based on promptCount
+      let finalCooldownMs = cooldownMs;
+      if (type === 'pwa' && (pwaState?.promptCount || 0) > 0) {
+        if (pwaState.promptCount === 1) finalCooldownMs = 24 * 60 * 60 * 1000; // 24 hours
+        else if (pwaState.promptCount === 2) finalCooldownMs = 3 * 24 * 60 * 60 * 1000; // 3 days
+        else finalCooldownMs = 7 * 24 * 60 * 60 * 1000; // 7 days
+      }
+
+      return {
+        ...prev,
+        [type]: {
+          ...currentState,
+          status: 'DECLINED',
+          lastShownAt: now,
+          nextEligibleAt: now + finalCooldownMs,
+          promptCount: (currentState?.promptCount || 0) + 1
+        }
+      };
     });
-    setActivePrompt(null);
-  }, [promptStates, updatePromptState]);
+    setActivePrompt(prevActive => (prevActive === type ? null : prevActive));
+  }, []);
 
   const acceptPrompt = useCallback((type: PromptType) => {
-    const currentState = promptStates?.[type] || defaultPromptState;
-    updatePromptState(type, {
-      status: type === 'pwa' || type === 'mobileApp' ? 'INSTALLED' : 'ACCEPTED',
-      lastShownAt: Date.now(),
-      promptCount: (currentState?.promptCount || 0) + 1
+    const nextStatus = type === 'pwa' || type === 'mobileApp' ? 'INSTALLED' : 'ACCEPTED';
+    const now = Date.now();
+
+    setPromptStates(prev => {
+      const currentState = prev?.[type] || defaultPromptState;
+      if (currentState.status === nextStatus && (currentState.promptCount || 0) > 0) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [type]: {
+          ...currentState,
+          status: nextStatus,
+          lastShownAt: now,
+          promptCount: (currentState?.promptCount || 0) + 1
+        }
+      };
     });
-    setActivePrompt(null);
-  }, [promptStates, updatePromptState]);
+    setActivePrompt(prevActive => (prevActive === type ? null : prevActive));
+  }, []);
 
   return (
     <PromptEngineContext.Provider value={{

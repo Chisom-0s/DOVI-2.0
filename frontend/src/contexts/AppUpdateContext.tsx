@@ -188,6 +188,8 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
 
   const statusRef = useRef<AppUpdateStatus>(status);
   statusRef.current = status;
+  const availableManifestRef = useRef<DeployedVersionManifest | null>(availableManifest);
+  availableManifestRef.current = availableManifest;
 
   const isCriticalMandatory = Boolean(
     criticalDetail ||
@@ -237,7 +239,8 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const reloadKey = targetVersionOrBuild || availableManifest?.buildId || availableManifest?.version || 'latest';
+    const currentManifest = availableManifestRef.current;
+    const reloadKey = targetVersionOrBuild || currentManifest?.buildId || currentManifest?.version || 'latest';
     try {
       if (typeof sessionStorage !== 'undefined') {
         const alreadyReloaded = sessionStorage.getItem(LAST_RELOADED_BUILD_KEY);
@@ -252,7 +255,7 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
         sessionStorage.setItem(LAST_RELOADED_BUILD_KEY, reloadKey);
         sessionStorage.setItem(
           JUST_UPDATED_VERSION_KEY,
-          availableManifest?.version || APP_VERSION
+          currentManifest?.version || APP_VERSION
         );
       }
     } catch {
@@ -261,7 +264,7 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
 
     hasReloadedRef.current = true;
     window.location.reload();
-  }, [availableManifest]);
+  }, []);
 
   const registerUpdateAvailable = useCallback(
     (
@@ -669,7 +672,7 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
       const handleWaitingWorker = (worker: ServiceWorker | null) => {
         if (!worker) return;
         waitingWorkerRef.current = worker;
-        registerUpdateAvailable(availableManifest, { swWaiting: true });
+        registerUpdateAvailable(availableManifestRef.current, { swWaiting: true });
       };
 
       if (reg.waiting) {
@@ -698,7 +701,8 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
         clearActivationTimer();
         setStatus('verifying');
         setStatusMessage('New version activated. Finishing up...');
-        performSafeSingleReload(availableManifest?.buildId || availableManifest?.version);
+        const currentManifest = availableManifestRef.current;
+        performSafeSingleReload(currentManifest?.buildId || currentManifest?.version);
       };
       navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
 
@@ -776,7 +780,6 @@ export function AppUpdateProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, [
-    availableManifest,
     broadcastToTabs,
     checkForUpdates,
     clearActivationTimer,

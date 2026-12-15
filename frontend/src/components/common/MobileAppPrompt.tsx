@@ -1,19 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { usePromptEngine } from '@/contexts/PromptEngineContext';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
 
 export default function MobileAppPrompt() {
   const { activePrompt, acceptPrompt, dismissPrompt, registerEligibility } = usePromptEngine();
+  const { isStandalone, isInstalled } = usePWAInstall();
   const [isAnimating, setIsAnimating] = useState(false);
   const [shouldRender, setShouldRender] = useState(false);
 
-  const isVisible = activePrompt === 'mobileApp';
+  const isVisible = activePrompt === 'mobileApp' && !isStandalone && !isInstalled;
 
-  // For demonstration, mobile app prompt is always eligible
-  // In a real scenario, you'd check if the user is on a mobile device and not already in the app
+  // Only eligible on mobile browsers when not already installed or running in standalone mode
   useEffect(() => {
+    if (isStandalone || isInstalled) {
+      registerEligibility('mobileApp', false);
+      return;
+    }
     const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
     registerEligibility('mobileApp', isMobile);
-  }, [registerEligibility]);
+  }, [registerEligibility, isStandalone, isInstalled]);
 
   // Synchronize animations
   useEffect(() => {
@@ -28,7 +33,7 @@ export default function MobileAppPrompt() {
     }
   }, [isVisible]);
 
-  if (!shouldRender) return null;
+  if (!shouldRender || isStandalone || isInstalled) return null;
 
   const handleInstall = () => {
     // Mock navigating to app store

@@ -773,9 +773,18 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
 
   const isBusyRef = useRef(false);
   const hasReportedInstallTelemetryRef = useRef(false);
+  const hasSyncedPromptInstalledRef = useRef(false);
   const installTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const installFlowStateRef = useRef<InstallFlowState>(installFlowState);
   installFlowStateRef.current = installFlowState;
+  const isStandaloneRef = useRef<boolean>(isStandalone);
+  isStandaloneRef.current = isStandalone;
+  const pwaStateRef = useRef<PWAInstallState>(pwaState);
+  pwaStateRef.current = pwaState;
+  const acceptPromptRef = useRef(acceptPrompt);
+  acceptPromptRef.current = acceptPrompt;
+  const registerEligibilityRef = useRef(registerEligibility);
+  registerEligibilityRef.current = registerEligibility;
 
   const clearInstallTimeout = useCallback(() => {
     if (installTimeoutRef.current !== null) {
@@ -795,13 +804,15 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
         }
       }
       try {
-        localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, 'true');
+        if (localStorage.getItem(PWA_INSTALLED_STORAGE_KEY) !== 'true') {
+          localStorage.setItem(PWA_INSTALLED_STORAGE_KEY, 'true');
+        }
       } catch {
         // ignore storage errors
       }
-      setDeferredPrompt(null);
-      setPwaState('INSTALLED');
-      setInstallMessage(null);
+      setDeferredPrompt((prev) => (prev === null ? prev : null));
+      setPwaState((prev) => (prev === 'INSTALLED' ? prev : 'INSTALLED'));
+      setInstallMessage((prev) => (prev === null ? prev : null));
       if (source === 'standalone') {
         setIsStandalone(true);
         setInstallFlowState('already-installed');
@@ -819,24 +830,46 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
           });
         }
       }
-      acceptPrompt('pwa');
-      registerEligibility('pwa', false);
+      if (!hasSyncedPromptInstalledRef.current) {
+        hasSyncedPromptInstalledRef.current = true;
+        acceptPromptRef.current('pwa');
+      }
+      registerEligibilityRef.current('pwa', false);
     },
-    [acceptPrompt, clearInstallTimeout, registerEligibility]
+    [clearInstallTimeout]
   );
 
   const recheckInstallState = useCallback(async (): Promise<boolean> => {
     if (checkStandaloneDisplayMode()) {
-      markConfirmedInstalled('standalone');
+      if (
+        !isStandaloneRef.current ||
+        pwaStateRef.current !== 'INSTALLED' ||
+        installFlowStateRef.current !== 'already-installed' ||
+        !hasSyncedPromptInstalledRef.current
+      ) {
+        markConfirmedInstalled('standalone');
+      }
       return true;
     }
     if (typeof window !== 'undefined' && window.__doviAppInstalled) {
-      markConfirmedInstalled('event');
+      if (
+        pwaStateRef.current !== 'INSTALLED' ||
+        installFlowStateRef.current !== 'installed' ||
+        !hasSyncedPromptInstalledRef.current
+      ) {
+        markConfirmedInstalled('event');
+      }
       return true;
     }
     const relatedInstalled = await checkInstalledRelatedApps();
     if (relatedInstalled) {
-      markConfirmedInstalled('related-apps');
+      if (
+        pwaStateRef.current !== 'INSTALLED' ||
+        installFlowStateRef.current !== 'already-installed' ||
+        !hasSyncedPromptInstalledRef.current
+      ) {
+        markConfirmedInstalled('related-apps');
+      }
       return true;
     }
     // Check if early inline script buffered a prompt
@@ -850,11 +883,16 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
     return false;
   }, [markConfirmedInstalled]);
 
+  const markConfirmedInstalledRef = useRef(markConfirmedInstalled);
+  markConfirmedInstalledRef.current = markConfirmedInstalled;
+  const recheckInstallStateRef = useRef(recheckInstallState);
+  recheckInstallStateRef.current = recheckInstallState;
+
   // Mount-time compatibility check + global browser event listeners + focus/visibility re-check
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    void recheckInstallState();
+    void recheckInstallStateRef.current();
 
     const capturePrompt = (promptEvent: BeforeInstallPromptEvent | null | undefined) => {
       if (!promptEvent) return;
@@ -864,6 +902,7 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
       } catch {
         // ignore
       }
+      hasSyncedPromptInstalledRef.current = false;
       window.__doviAppInstalled = false;
       setDeferredPrompt(promptEvent);
       setIsStandalone(false);
@@ -888,18 +927,18 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
     };
 
     const handleAppInstalled = () => {
-      markConfirmedInstalled('event');
+      markConfirmedInstalledRef.current('event');
     };
 
     const handleDisplayModeChange = () => {
       if (checkStandaloneDisplayMode()) {
-        markConfirmedInstalled('standalone');
+        markConfirmedInstalledRef.current('standalone');
       }
     };
 
     const handleFocusOrVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      void recheckInstallState();
+      void recheckInstallStateRef.current();
     };
 
     let standaloneMedia: MediaQueryList | null = null;
@@ -929,7 +968,7 @@ export function PWAInstallProvider({ children }: { children: React.ReactNode }) 
         standaloneMedia.removeEventListener('change', handleDisplayModeChange);
       }
     };
-  }, [clearInstallTimeout, markConfirmedInstalled, recheckInstallState]);
+  }, [clearInstallTimeout]);
 
   // Keep existing PromptEngine eligibility in sync
   useEffect(() => {

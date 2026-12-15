@@ -540,6 +540,18 @@ function walkFiles(dir, exts, out = []) {
     await related.ctx.recheckInstallState();
     assert.strictEqual(related.ctx.isInstalled, true);
     assert.strictEqual(related.ctx.installFlowState, 'already-installed');
+
+    // Regression guard: standalone mode must sync PromptEngine at most once (never loop infinitely)
+    assert.strictEqual(
+      standalone.promptEngineCalls.accepted.filter((p) => p === 'pwa').length,
+      1,
+      'Standalone startup must invoke acceptPrompt("pwa") once, not in an infinite loop'
+    );
+    const mobileAppSrc = readFrontend('src/components/common/MobileAppPrompt.tsx');
+    assert.ok(
+      mobileAppSrc.includes('isStandalone') && mobileAppSrc.includes('isInstalled'),
+      'MobileAppPrompt must suppress itself when running in standalone or already-installed mode'
+    );
   });
 
   // 9. Manifest spec compliance & verified PNG icon dimensions
