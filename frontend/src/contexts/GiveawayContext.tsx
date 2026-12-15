@@ -5,6 +5,8 @@ import {
   checkCustomerGiveawayEligibility,
   reserveGiveawayGift,
   releaseGiveawayReservation,
+  markGiveawayClaimedLocally,
+  clearGiveawayClaimLocally,
   DEFAULT_LAUNCH_GIVEAWAY_PROMOTION,
   computeGiveawayStatus,
 } from '@/services/giveawayService';
@@ -33,12 +35,15 @@ export function GiveawayProvider({ children }: { children: React.ReactNode }) {
     try {
       const p = await fetchAuthoritativeGiveawayPromotion();
       setPromotion(p);
+      if (p.user_has_claimed) {
+        markGiveawayClaimedLocally({ userId: user?.id, email: user?.email });
+      }
     } catch {
       setPromotion(DEFAULT_LAUNCH_GIVEAWAY_PROMOTION);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [user?.id, user?.email]);
 
   useEffect(() => {
     loadPromo();
@@ -65,6 +70,7 @@ export function GiveawayProvider({ children }: { children: React.ReactNode }) {
       return checkCustomerGiveawayEligibility({
         productSubtotal,
         customerId: user?.id,
+        customerEmail: user?.email,
         customerPhone: user?.phone_number || undefined,
         promo: promotion,
       });
@@ -83,6 +89,7 @@ export function GiveawayProvider({ children }: { children: React.ReactNode }) {
         customerPhone: user?.phone_number || undefined,
       });
       if (res.success) {
+        markGiveawayClaimedLocally({ userId: user?.id, email: user?.email });
         await loadPromo();
       }
       return res;
@@ -95,13 +102,16 @@ export function GiveawayProvider({ children }: { children: React.ReactNode }) {
       const ok = await releaseGiveawayReservation({
         orderReference,
         reason,
+        customerId: user?.id,
+        customerEmail: user?.email,
       });
       if (ok) {
+        clearGiveawayClaimLocally({ userId: user?.id, email: user?.email });
         await loadPromo();
       }
       return ok;
     },
-    [loadPromo]
+    [user, loadPromo]
   );
 
   return (

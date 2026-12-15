@@ -5,6 +5,8 @@ import { checkoutApi } from '@/api/checkout';
 import { paymentsApi } from '@/api/payments';
 import { getProductImageUrl, CLEAN_PRODUCT_PLACEHOLDER } from '@/utils/image';
 import { useCart } from '@/contexts/CartContext';
+import { useAuth } from '@/contexts/AuthContext';
+import { markGiveawayClaimedLocally } from '@/services/giveawayService';
 import {
   getSave2OwnDeliveryRecord,
   saveSave2OwnDeliveryRecord,
@@ -34,6 +36,7 @@ export default function CheckoutSessionPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { removePurchasedItems } = useCart();
+  const { user } = useAuth();
 
   const [session, setSession] = useState<CheckoutSession | null>(null);
   const [bankAccount, setBankAccount] = useState<PaymentAccount | null>(null);
@@ -375,6 +378,10 @@ export default function CheckoutSessionPage() {
       if (!isSave2OwnDeliverySession) {
         try {
           const purchasedItems = (session?.cart_snapshot?.items || (session as any)?.items || []);
+          const hasPromoGift = purchasedItems.some((i: any) => Boolean(i?.is_promotional_gift));
+          if (hasPromoGift) {
+            markGiveawayClaimedLocally({ userId: user?.id, email: user?.email });
+          }
           const purchasedIds = purchasedItems.map((i: any) => i.id || i.product_id || (typeof i.product === 'object' ? i.product?.id : i.product)).filter(Boolean);
           if (purchasedIds.length > 0) {
             removePurchasedItems(purchasedIds);

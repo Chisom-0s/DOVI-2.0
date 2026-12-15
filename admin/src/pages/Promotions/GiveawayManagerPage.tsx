@@ -38,9 +38,9 @@ export default function GiveawayManagerPage() {
   const [giveawayPaused, setGiveawayPaused] = useState<boolean>(false);
   const [giveawayStartDate, setGiveawayStartDate] = useState<string>('2026-11-22T00:00');
   const [giveawayEndDate, setGiveawayEndDate] = useState<string>('2026-12-20T23:59');
-  const [firstDisplayDelay, setFirstDisplayDelay] = useState<number>(60);
-  const [repeatFrequencyHours, setRepeatFrequencyHours] = useState<number>(24);
-  const [displayLimit, setDisplayLimit] = useState<number>(0); // 0 = unlimited
+  const [firstDisplayDelay, setFirstDisplayDelay] = useState<number>(12);
+  const [repeatFrequencyHours, setRepeatFrequencyHours] = useState<number>(4);
+  const [displayLimit, setDisplayLimit] = useState<number>(3); // 0 = unlimited
   const [closeSuppression, setCloseSuppression] = useState<boolean>(true);
   const [stopOnClaim, setStopOnClaim] = useState<boolean>(true);
   const [giveawayTotalStock, setGiveawayTotalStock] = useState<number>(20);
@@ -75,9 +75,9 @@ export default function GiveawayManagerPage() {
         setGiveawayPaused(gData.status === 'PAUSED');
         setGiveawayStartDate(gData.start_date ? gData.start_date.substring(0, 16) : '2026-11-22T00:00');
         setGiveawayEndDate(gData.end_date ? gData.end_date.substring(0, 16) : '2026-12-20T23:59');
-        setFirstDisplayDelay(gData.first_display_delay_seconds ?? 60);
-        setRepeatFrequencyHours(gData.repeat_frequency_hours ?? 24);
-        setDisplayLimit(gData.display_limit_per_customer ?? 0);
+        setFirstDisplayDelay(gData.first_display_delay_seconds ?? 12);
+        setRepeatFrequencyHours(gData.repeat_frequency_hours ?? 4);
+        setDisplayLimit(gData.display_limit_per_customer ?? 3);
         setCloseSuppression(gData.close_suppression_hours !== 0);
         setStopOnClaim(gData.stop_permanently_on_claim !== false);
         setHasUnsavedChanges(false);
@@ -816,7 +816,7 @@ export default function GiveawayManagerPage() {
                   <span style={{ fontSize: '13px', color: '#64748b' }}>seconds after arrival</span>
                 </div>
                 <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
-                  Default is 60 seconds. Prevents jarring users immediately upon landing on the homepage.
+                  Default is 12 seconds. Prevents jarring users immediately upon landing on the homepage.
                 </div>
               </div>
 
@@ -833,21 +833,23 @@ export default function GiveawayManagerPage() {
                   }}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px' }}
                 >
-                  <option value={24}>Every 24 hours (Recommended default)</option>
+                  <option value={4}>Every 4 hours (Up to 3x/day - Recommended)</option>
+                  <option value={1}>Every 1 hour</option>
+                  <option value={6}>Every 6 hours</option>
+                  <option value={12}>Every 12 hours</option>
+                  <option value={24}>Every 24 hours</option>
                   <option value={48}>Every 48 hours</option>
                   <option value={168}>Once per week (7 days)</option>
-                  <option value={12}>Every 12 hours (High intensity)</option>
-                  <option value={6}>Every 6 hours</option>
                 </select>
                 <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
                   Controls how frequently dismissed pop-ups can resurface to the same visitor.
                 </div>
               </div>
 
-              {/* Display Limit Per Customer */}
+              {/* Daily Display Limit Per Customer */}
               <div>
                 <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 800, color: '#1e293b', marginBottom: '4px' }}>
-                  Display Limit Per Customer
+                  Daily Display Limit Per Customer
                 </label>
                 <select
                   value={displayLimit}
@@ -858,12 +860,12 @@ export default function GiveawayManagerPage() {
                   style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px' }}
                 >
                   <option value={0}>Unlimited displays (Respects repeat frequency)</option>
-                  <option value={1}>Strictly 1 time per customer</option>
-                  <option value={3}>Maximum 3 times per customer</option>
-                  <option value={5}>Maximum 5 times per customer</option>
+                  <option value={1}>Strictly 1 time per day</option>
+                  <option value={3}>Maximum 3 times per day (Recommended)</option>
+                  <option value={5}>Maximum 5 times per day</option>
                 </select>
                 <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
-                  Caps lifetime pop-up appearances across all browser visits.
+                  Caps pop-up appearances per calendar day (resets automatically at midnight).
                 </div>
               </div>
 
@@ -880,7 +882,7 @@ export default function GiveawayManagerPage() {
                     style={{ accentColor: '#ff7a00', width: '16px', height: '16px' }}
                   />
                   <span>
-                    <strong>Close suppression:</strong> Suppress for 24h if user dismisses without claiming
+                    <strong>Close suppression:</strong> Suppress for {repeatFrequencyHours}h if user dismisses without claiming
                   </span>
                 </label>
 

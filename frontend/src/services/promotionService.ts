@@ -43,6 +43,12 @@ export const DEFAULT_CAMPAIGN: PromotionalCampaign = {
     reserved_stock: 0,
     confirmed_stock: 0,
     max_per_customer: 1,
+    first_display_delay_seconds: 12,
+    repeat_frequency_hours: 4,
+    display_limit_per_customer: 3,
+    close_suppression_hours: 4,
+    stop_permanently_on_claim: true,
+    user_has_claimed: false,
     gift_item: {
       id: 'promo-gift-earpod-2026',
       product_id: 'promo-gift-earpod-2026',
@@ -137,8 +143,8 @@ export function saveLocalAuditLogs(logs: CampaignAuditLog[]): void {
 export async function fetchAuthoritativeCampaigns(): Promise<PromotionalCampaign[]> {
   try {
     const { data } = await apiClient.get('/api/v1/promotions/campaigns/');
-    const rawList = Array.isArray(data) ? data : (data?.results || []);
-    if (rawList.length > 0) {
+    const rawList = Array.isArray(data) ? data : data?.results;
+    if (Array.isArray(rawList)) {
       const evaluated = rawList.map((c: any) => ({
         ...c,
         status: computeCampaignStatus(c),

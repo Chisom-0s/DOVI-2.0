@@ -1270,6 +1270,7 @@ export interface LaunchGiveawayPromotion {
   end_date: string;
   max_per_customer: number;
   claims: GiveawayClaim[];
+  user_has_claimed?: boolean;
   first_display_delay_seconds?: number;
   repeat_frequency_hours?: number;
   display_limit_per_customer?: number;

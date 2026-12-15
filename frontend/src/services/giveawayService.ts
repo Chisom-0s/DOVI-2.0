@@ -35,11 +35,12 @@ export const DEFAULT_LAUNCH_GIVEAWAY_PROMOTION: LaunchGiveawayPromotion = {
   start_date: '2026-11-22T00:00:00Z',
   end_date: '2026-12-20T23:59:59Z',
   max_per_customer: 1,
-  first_display_delay_seconds: 60,
-  repeat_frequency_hours: 24,
+  first_display_delay_seconds: 12,
+  repeat_frequency_hours: 4,
   display_limit_per_customer: 3,
-  close_suppression_hours: 24,
+  close_suppression_hours: 4,
   stop_permanently_on_claim: true,
+  user_has_claimed: false,
   impressions: 0,
   unique_reach: 0,
   claim_clicks: 0,
@@ -48,6 +49,77 @@ export const DEFAULT_LAUNCH_GIVEAWAY_PROMOTION: LaunchGiveawayPromotion = {
 };
 
 const STORAGE_KEY = 'dovi_launch_giveaway_db';
+const CLAIMED_GLOBAL_KEY = 'dovi_giveaway_claimed';
+const CLAIMED_USERS_KEY = 'dovi_giveaway_claimed_users';
+
+export interface GiveawayClaimIdentity {
+  userId?: string | null;
+  email?: string | null;
+}
+
+function getIdentityTokens(identity?: GiveawayClaimIdentity): string[] {
+  const tokens: string[] = [];
+  const uid = identity?.userId ? String(identity.userId).trim() : '';
+  const email = identity?.email ? String(identity.email).trim().toLowerCase() : '';
+  if (uid) tokens.push(`user:${uid}`);
+  if (email) tokens.push(`email:${email}`);
+  return tokens;
+}
+
+function readClaimedUsers(): string[] {
+  try {
+    const raw = localStorage.getItem(CLAIMED_USERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    }
+  } catch {}
+  return [];
+}
+
+export function hasUserClaimedGiveawayLocally(identity?: GiveawayClaimIdentity): boolean {
+  try {
+    const tokens = getIdentityTokens(identity);
+    if (tokens.length > 0) {
+      const claimedUsers = readClaimedUsers();
+      return tokens.some((t) => claimedUsers.includes(t));
+    }
+    return localStorage.getItem(CLAIMED_GLOBAL_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markGiveawayClaimedLocally(identity?: GiveawayClaimIdentity): void {
+  try {
+    const tokens = getIdentityTokens(identity);
+    if (tokens.length > 0) {
+      const existing = readClaimedUsers();
+      const merged = Array.from(new Set([...existing, ...tokens]));
+      localStorage.setItem(CLAIMED_USERS_KEY, JSON.stringify(merged));
+    } else {
+      localStorage.setItem(CLAIMED_GLOBAL_KEY, 'true');
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('dovi-giveaway-claimed', { detail: { claimed: true } }));
+    }
+  } catch {}
+}
+
+export function clearGiveawayClaimLocally(identity?: GiveawayClaimIdentity): void {
+  try {
+    const tokens = getIdentityTokens(identity);
+    if (tokens.length > 0) {
+      const filtered = readClaimedUsers().filter((t) => !tokens.includes(t));
+      localStorage.setItem(CLAIMED_USERS_KEY, JSON.stringify(filtered));
+    } else {
+      localStorage.removeItem(CLAIMED_GLOBAL_KEY);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('dovi-giveaway-claimed', { detail: { claimed: false } }));
+    }
+  } catch {}
+}
 
 export function computeGiveawayStatus(promo: LaunchGiveawayPromotion): GiveawayStatus {
   if (promo.status === 'DISABLED') return 'DISABLED';
@@ -67,7 +139,7 @@ export function getLocalGiveawayPromotion(): LaunchGiveawayPromotion {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.id === DEFAULT_LAUNCH_GIVEAWAY_PROMOTION.id) {
+      if (parsed && parsed.id) {
         parsed.status = computeGiveawayStatus(parsed);
         return parsed;
       }
@@ -103,23 +175,6 @@ export async function fetchAuthoritativeGiveawayPromotion(): Promise<LaunchGivea
     }
   } catch {}
 
-  // Check shared delivery DB endpoint fallback
-  try {
-    const res = await fetch('/__dovi_delivery_db__');
-    if (res.ok) {
-      const store = await res.json();
-      if (store?.launchGiveaway) {
-        const promo: LaunchGiveawayPromotion = {
-          ...DEFAULT_LAUNCH_GIVEAWAY_PROMOTION,
-          ...store.launchGiveaway,
-        };
-        promo.status = computeGiveawayStatus(promo);
-        saveLocalGiveawayPromotion(promo);
-        return promo;
-      }
-    }
-  } catch {}
-
   // Fallback to local store
   return getLocalGiveawayPromotion();
 }
@@ -127,16 +182,12 @@ export async function fetchAuthoritativeGiveawayPromotion(): Promise<LaunchGivea
 export async function pushAuthoritativeGiveawayPromotion(promo: LaunchGiveawayPromotion): Promise<void> {
   saveLocalGiveawayPromotion(promo);
   try {
-    const res = await fetch('/__dovi_delivery_db__', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ launchGiveaway: promo }),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json?.store?.launchGiveaway) {
-        saveLocalGiveawayPromotion(json.store.launchGiveaway);
-      }
+    const { data } = await apiClient.post('/api/v1/admin/promotions/giveaway/', promo);
+    if (data && (data.qualifying_subtotal !== undefined || data.status)) {
+      saveLocalGiveawayPromotion({
+        ...DEFAULT_LAUNCH_GIVEAWAY_PROMOTION,
+        ...data,
+      });
     }
   } catch {}
 }
@@ -148,6 +199,7 @@ export async function pushAuthoritativeGiveawayPromotion(promo: LaunchGiveawayPr
 export function checkCustomerGiveawayEligibility(params: {
   productSubtotal: number;
   customerId?: string;
+  customerEmail?: string;
   customerPhone?: string;
   promo?: LaunchGiveawayPromotion;
 }): { eligible: boolean; reason?: string; promo: LaunchGiveawayPromotion } {
@@ -177,13 +229,26 @@ export function checkCustomerGiveawayEligibility(params: {
     };
   }
 
-  // Check 1 gift per customer rule
+  // Check 1 gift per customer rule (authoritative backend flag + local claimed state + admin claims list)
+  if (
+    promo.user_has_claimed ||
+    hasUserClaimedGiveawayLocally({ userId: params.customerId, email: params.customerEmail })
+  ) {
+    return {
+      eligible: false,
+      reason: 'You have already claimed your complimentary Launch Giveaway EarPod (Limit 1 per customer).',
+      promo,
+    };
+  }
+
   const cleanPhone = (params.customerPhone || '').replace(/[^0-9]/g, '');
-  const existingClaim = promo.claims.find((c) => {
-    if (c.status === 'RELEASED') return false; // Released reservations do not count against customer
+  const cleanEmail = (params.customerEmail || '').trim().toLowerCase();
+  const existingClaim = (promo.claims || []).find((c) => {
+    if (c.status === 'RELEASED' || c.is_test) return false; // Released or test reservations do not block customer
     const matchId = Boolean(params.customerId && c.customer_id && c.customer_id === params.customerId);
+    const matchEmail = Boolean(cleanEmail && c.customer_email && c.customer_email.trim().toLowerCase() === cleanEmail);
     const matchPhone = Boolean(cleanPhone && cleanPhone.length >= 10 && c.customer_phone && c.customer_phone.replace(/[^0-9]/g, '') === cleanPhone);
-    return matchId || matchPhone;
+    return matchId || matchEmail || matchPhone;
   });
 
   if (existingClaim) {
@@ -198,7 +263,7 @@ export function checkCustomerGiveawayEligibility(params: {
 }
 
 /**
- * Concurrency-safe atomic reservation of one giveaway gift.
+ * Concurrency-safe authoritative reservation of one giveaway gift.
  */
 export async function reserveGiveawayGift(params: {
   orderReference: string;
@@ -214,6 +279,7 @@ export async function reserveGiveawayGift(params: {
   const eligibility = checkCustomerGiveawayEligibility({
     productSubtotal: params.productSubtotal,
     customerId: params.customerId,
+    customerEmail: params.customerEmail,
     customerPhone: params.customerPhone,
     promo,
   });
@@ -226,40 +292,57 @@ export async function reserveGiveawayGift(params: {
     return { success: false, error: 'Promotional EarPod stock is exhausted.' };
   }
 
-  // Check if this exact order reference already has an active reservation (idempotency)
-  const normRef = params.orderReference.toUpperCase().trim();
-  const existingOrderClaim = promo.claims.find(
-    (c) => c.order_reference.toUpperCase().trim() === normRef && c.status === 'RESERVED'
-  );
-  if (existingOrderClaim) {
-    return { success: true, claim: existingOrderClaim };
+  const normRef = String(params.orderReference || '').trim();
+  try {
+    const { data } = await apiClient.post('/api/v1/promotions/giveaway/reserve/', {
+      order_reference: normRef,
+      subtotal: params.productSubtotal,
+      customer_name: params.customerName || '',
+      customer_email: params.customerEmail || '',
+      customer_phone: params.customerPhone || '',
+      is_test: Boolean(params.isTest),
+    });
+
+    if (data?.promotion) {
+      saveLocalGiveawayPromotion({
+        ...DEFAULT_LAUNCH_GIVEAWAY_PROMOTION,
+        ...data.promotion,
+      });
+    }
+
+    if (!params.isTest) {
+      markGiveawayClaimedLocally({
+        userId: params.customerId,
+        email: params.customerEmail,
+      });
+    }
+
+    const claim: GiveawayClaim = {
+      id: data?.claim_id || `claim-${Date.now()}`,
+      customer_id: params.customerId,
+      customer_name: params.customerName,
+      customer_email: params.customerEmail,
+      customer_phone: params.customerPhone,
+      order_reference: normRef,
+      status: 'RESERVED',
+      reserved_at: new Date().toISOString(),
+      confirmed_at: null,
+      released_at: null,
+      release_reason: null,
+      is_test: Boolean(params.isTest),
+    };
+
+    return { success: true, claim };
+  } catch (err: any) {
+    const backendError = err?.response?.data?.error || err?.message || 'Failed to reserve giveaway gift.';
+    if (!params.isTest && String(backendError).toLowerCase().includes('already claimed')) {
+      markGiveawayClaimedLocally({
+        userId: params.customerId,
+        email: params.customerEmail,
+      });
+    }
+    return { success: false, error: backendError };
   }
-
-  // Create new atomic reservation
-  const nowIso = new Date().toISOString();
-  const newClaim: GiveawayClaim = {
-    id: `claim-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-    customer_id: params.customerId,
-    customer_name: params.customerName,
-    customer_email: params.customerEmail,
-    customer_phone: params.customerPhone,
-    order_reference: normRef,
-    status: 'RESERVED',
-    reserved_at: nowIso,
-    confirmed_at: null,
-    released_at: null,
-    release_reason: null,
-    is_test: Boolean(params.isTest),
-  };
-
-  if (!params.isTest) {
-    promo.available_stock = Math.max(0, promo.available_stock - 1);
-    promo.reserved_stock = promo.reserved_stock + 1;
-    promo.claims.unshift(newClaim);
-    await pushAuthoritativeGiveawayPromotion(promo);
-  }
-
-  return { success: true, claim: newClaim };
 }
 
 /**
@@ -268,32 +351,31 @@ export async function reserveGiveawayGift(params: {
 export async function releaseGiveawayReservation(params: {
   orderReference: string;
   reason: string;
+  customerId?: string;
+  customerEmail?: string;
   isTest?: boolean;
 }): Promise<boolean> {
-  const promo = await fetchAuthoritativeGiveawayPromotion();
-  const normRef = params.orderReference.toUpperCase().trim();
-
-  const claim = promo.claims.find(
-    (c) => c.order_reference.toUpperCase().trim() === normRef && c.status === 'RESERVED'
-  );
-
-  if (!claim) return false;
-
-  claim.status = 'RELEASED';
-  claim.released_at = new Date().toISOString();
-  claim.release_reason = params.reason;
-
-  if (!params.isTest) {
-    promo.reserved_stock = Math.max(0, promo.reserved_stock - 1);
-    promo.available_stock = Math.min(
-      promo.total_stock - promo.confirmed_stock,
-      promo.available_stock + 1
-    );
-    promo.released_reservations_count = promo.released_reservations_count + 1;
-    await pushAuthoritativeGiveawayPromotion(promo);
+  try {
+    const { data } = await apiClient.post('/api/v1/promotions/giveaway/release/', {
+      order_reference: String(params.orderReference || '').trim(),
+      reason: params.reason,
+    });
+    if (data?.promotion) {
+      saveLocalGiveawayPromotion({
+        ...DEFAULT_LAUNCH_GIVEAWAY_PROMOTION,
+        ...data.promotion,
+      });
+    }
+    if (data?.released && !params.isTest) {
+      clearGiveawayClaimLocally({
+        userId: params.customerId,
+        email: params.customerEmail,
+      });
+    }
+    return Boolean(data?.released);
+  } catch {
+    return false;
   }
-
-  return true;
 }
 
 /**
