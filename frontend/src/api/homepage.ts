@@ -21,6 +21,12 @@ import {
   ensureCompleteHomepageCatalogue,
 } from '@/utils/catalogueEligibility';
 import { shuffleCatalogueBalanced } from '@/utils/catalogueShuffle';
+import {
+  buildRotationQueryParams,
+  recordRefreshShownSelection,
+  updateServerClockOffset,
+  type ActiveRotationsResponse,
+} from './homepageRotation';
 import type { HomepageData, HomepageBanner, HomepageSection, ProductSummary } from '@/types';
 
 const SEED_SECTIONS: HomepageSection[] = [
@@ -1103,7 +1109,12 @@ export const homepageApi = {
     const overviewPromise = (pendingHomepageFetch && !options?.forceRefresh)
       ? pendingHomepageFetch
       : (() => {
-          const req = apiClient.get('/api/v1/homepage/').then((res) => res.data).catch(() => null);
+          const req = apiClient
+            .get('/api/v1/homepage/', {
+              params: buildRotationQueryParams({ _ts: Date.now() }),
+            })
+            .then((res) => res.data)
+            .catch(() => null);
           pendingHomepageFetch = req;
           req.finally(() => {
             if (pendingHomepageFetch === req) {
@@ -1145,6 +1156,9 @@ export const homepageApi = {
     const [data, realProducts] = await Promise.all([overviewPromise, productsPromise]);
 
     if (data && Array.isArray(data.sections) && data.sections.length > 0) {
+      if (data.server_time) {
+        updateServerClockOffset(data.server_time);
+      }
       const normalizedBanners: HomepageBanner[] = Array.isArray(data.banners)
         ? normalizeHeroBannerList(data.banners)
         : DEFAULT_HERO_BANNERS;
@@ -1159,10 +1173,26 @@ export const homepageApi = {
           const backendProducts = Array.isArray(s.products)
             ? s.products.map((p: any) => normalizeBackendProductToSummary(p))
             : [];
+          const hasAuthoritativeServerRotation = Boolean(s.rotation);
           const populatedProducts =
-            backendProducts.length > 0 ? backendProducts : populateProductsForSection(s, realProducts);
+            backendProducts.length > 0 || hasAuthoritativeServerRotation
+              ? backendProducts
+              : populateProductsForSection(s, realProducts);
+
+          if (
+            s.rotation?.rotation_enabled &&
+            s.rotation?.rotation_mode === 'REFRESH' &&
+            populatedProducts.length > 0
+          ) {
+            recordRefreshShownSelection(
+              s.key,
+              populatedProducts.map((p: ProductSummary) => String(p.id))
+            );
+          }
+
           return {
             ...s,
+            rotation: s.rotation || null,
             products: populatedProducts,
           };
         });
@@ -1174,6 +1204,7 @@ export const homepageApi = {
       } catch { }
 
       return {
+        server_time: data.server_time,
         banners: normalizedBanners.length > 0 ? normalizedBanners : DEFAULT_HERO_BANNERS,
         sections: completeResult.sections,
         allProducts: completeResult.allProducts,
@@ -1270,7 +1301,9 @@ export const homepageApi = {
   getSections: async (): Promise<HomepageSection[]> => {
     const realProducts = await fetchRealBackendProducts();
     try {
-      const { data } = await apiClient.get('/api/v1/homepage/sections/');
+      const { data } = await apiClient.get('/api/v1/homepage/sections/', {
+        params: buildRotationQueryParams({ _ts: Date.now() }),
+      });
       return data;
     } catch {
       return getMockSections().map((s) => ({
@@ -1280,6 +1313,89 @@ export const homepageApi = {
     }
   },
 };
+
+/**
+ * Applies a targeted server rotation payload (`GET /api/v1/homepage/rotations/active/`)
+ * strictly to the affected featured homepage sections while preserving ALL_PRODUCTS,
+ * unchanged sections, and customer scroll position.
+ */
+export function applyActiveRotationsToSections(
+  currentSections: HomepageSection[],
+  payload: ActiveRotationsResponse
+): HomepageSection[] {
+  if (!payload || !Array.isArray(payload.sections) || payload.sections.length === 0) {
+    return currentSections;
+  }
+
+  const deletedIds = getDeletedProductIds();
+  const catalogue = getInstantCompleteCatalogue();
+  const catalogueById = new Map<string, ProductSummary>(
+    catalogue.map((p) => [String(p.id), p])
+  );
+
+  const byKeyOrId = new Map<string, (typeof payload.sections)[number]>();
+  for (const item of payload.sections) {
+    if (item.section_key) byKeyOrId.set(item.section_key, item);
+    if (item.section_id) byKeyOrId.set(item.section_id, item);
+  }
+
+  let anyChanged = false;
+  const updated = currentSections.map((sec) => {
+    if (sec.key === 'ALL_PRODUCTS' || sec.key === 'SPECIAL_PROMO' || sec.configuration?.layout === 'BANNER') {
+      return sec;
+    }
+    const rot = byKeyOrId.get(sec.key) || byKeyOrId.get(sec.id);
+    if (!rot) return sec;
+
+    let nextProducts: ProductSummary[] = [];
+    if (Array.isArray(rot.products) && rot.products.length > 0) {
+      nextProducts = deduplicateProducts(
+        rot.products
+          .map((raw) => normalizeBackendProductToSummary(raw))
+          .filter((p) => isEligibleStorefrontProduct(p, deletedIds))
+      );
+    } else if (Array.isArray(rot.active_product_ids)) {
+      nextProducts = deduplicateProducts(
+        rot.active_product_ids
+          .map((pid) => catalogueById.get(String(pid)))
+          .filter((p): p is ProductSummary => Boolean(p) && isEligibleStorefrontProduct(p, deletedIds))
+      );
+    }
+
+    const prevIds = (sec.products || []).map((p) => String(p.id)).join(',');
+    const nextIds = nextProducts.map((p) => String(p.id)).join(',');
+    const prevCycle = sec.rotation?.rotation_cycle ?? -1;
+    const prevNextAt = sec.rotation?.next_rotation_at ?? null;
+
+    if (
+      prevIds === nextIds &&
+      prevCycle === rot.rotation_cycle &&
+      prevNextAt === rot.next_rotation_at &&
+      sec.rotation?.rotation_mode === rot.rotation_mode
+    ) {
+      return sec;
+    }
+
+    anyChanged = true;
+    const { products: _omitProducts, section_title: _t, section_name: _n, ...rotationMeta } = rot;
+    return {
+      ...sec,
+      display_limit: rot.display_count || sec.display_limit,
+      rotation: rotationMeta,
+      products: nextProducts,
+    };
+  });
+
+  if (anyChanged) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(HOMEPAGE_SECTIONS_CACHE_KEY, JSON.stringify(updated));
+      }
+    } catch { }
+  }
+
+  return anyChanged ? updated : currentSections;
+}
 
 export const DEFAULT_HERO_BANNERS: HomepageBanner[] = [
   {

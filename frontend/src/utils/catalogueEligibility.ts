@@ -154,7 +154,7 @@ export function ensureCompleteHomepageCatalogue(
 
     cleanedSections.push({
       ...section,
-      display_limit: 0,
+      display_limit: section.rotation?.display_count || section.display_limit || 0,
       products: normalizedProducts,
     });
   }

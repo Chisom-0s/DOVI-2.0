@@ -790,6 +790,24 @@ export interface HomepageBanner {
   product_ids?: string[];
 }
 
+export interface SectionRotationMetadata {
+  section_id: string;
+  section_key: string;
+  rotation_enabled: boolean;
+  rotation_mode: 'TIMER' | 'REFRESH';
+  rotation_interval_minutes: number;
+  display_count: number;
+  eligible_pool_count: number;
+  active_product_ids: string[];
+  rotation_cycle: number;
+  last_rotated_at: string | null;
+  next_rotation_at: string | null;
+  last_rotation_status: 'OK' | 'SKIPPED' | 'FAILED';
+  last_rotation_trigger: 'INITIAL' | 'TIMER' | 'MANUAL' | 'REFRESH';
+  last_rotation_error?: string;
+  server_time?: string;
+}
+
 export interface HomepageSection {
   id: string;
   name: string;
@@ -824,6 +842,7 @@ export interface HomepageSection {
   };
   config: Record<string, unknown>; // mapped from configuration
   products?: ProductSummary[]; // populated dynamically
+  rotation?: SectionRotationMetadata | null;
   categories?: any[];
   vendors?: any[];
   created_at?: string;
@@ -831,6 +850,7 @@ export interface HomepageSection {
 }
 
 export interface HomepageData {
+  server_time?: string;
   banners: HomepageBanner[];
   sections: HomepageSection[];
   allProducts?: ProductSummary[];

@@ -4,7 +4,7 @@ import { adminApi } from '@/api/admin';
 import type { ProductSummary } from '@/types';
 import {
   listMerchandisingSections,
-    createCustomSection,
+  createCustomSection,
   deleteCustomSection,
   assignProductToSection,
   removeProductFromSection,
@@ -15,12 +15,14 @@ import {
   syncHomepagePlacementsFromServer,
   type MerchandisingSection,
 } from '@/services/homepagePlacementService';
+import SectionRotationControls from './SectionRotationControls';
 
 export default function ProductMerchandisingTab() {
   const [sections, setSections] = useState<MerchandisingSection[]>([]);
   const [selectedSectionId, setSelectedSectionId] = useState<string>('');
   const [allProducts, setAllProducts] = useState<ProductSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [rotationPoolVersion, setRotationPoolVersion] = useState(0);
 
   // Modals
   const [showAddModal, setShowAddModal] = useState(false);
@@ -127,6 +129,7 @@ export default function ProductMerchandisingTab() {
   const handleLimitChange = async (s: MerchandisingSection, limit: number) => {
     await updateSectionLimit(s.id, limit);
     setSections(listMerchandisingSections());
+    setRotationPoolVersion((v) => v + 1);
     toast.success(`Display limit updated to ${limit}.`);
   };
 
@@ -152,6 +155,7 @@ export default function ProductMerchandisingTab() {
 
     await removeProductFromSection(currentSection.id, productId);
     setSections(listMerchandisingSections());
+    setRotationPoolVersion((v) => v + 1);
     toast.success(`Removed from ${currentSection.title}.`);
   };
 
@@ -164,6 +168,7 @@ export default function ProductMerchandisingTab() {
 
     await assignProductToSection(currentSection.id, product.id);
     setSections(listMerchandisingSections());
+    setRotationPoolVersion((v) => v + 1);
     toast.success(`Added "${product.name}" to ${currentSection.title}.`);
   };
 
@@ -470,6 +475,21 @@ export default function ProductMerchandisingTab() {
               )}
             </div>
           </div>
+
+          {/* Dynamic Featured Products Rotation Engine Controls */}
+          <SectionRotationControls
+            sectionId={currentSection.id}
+            sectionKey={currentSection.key}
+            sectionTitle={currentSection.title}
+            poolVersion={rotationPoolVersion}
+            onDisplayCountSynced={(nextLimit) => {
+              setSections((prev) =>
+                prev.map((sec) =>
+                  sec.id === currentSection.id ? { ...sec, display_limit: nextLimit } : sec
+                )
+              );
+            }}
+          />
 
           {/* Assigned Products Area */}
           <div>

@@ -5,7 +5,20 @@ import ProductCard from '@/components/product/ProductCard';
 import ProgressiveProductGrid from '@/components/home/ProgressiveProductGrid';
 import DealsAndDiscountsSection from '@/components/home/DealsAndDiscountsSection';
 import TrendingNowCarousel from '@/components/home/TrendingNowCarousel';
-import { homepageApi, getCachedHomepageSections, subscribeToCatalogueAutoRefresh } from '@/api/homepage';
+import {
+  homepageApi,
+  getCachedHomepageSections,
+  subscribeToCatalogueAutoRefresh,
+  applyActiveRotationsToSections,
+} from '@/api/homepage';
+import {
+  broadcastRotationSync,
+  computeNextRotationDelayMs,
+  fetchActiveFeaturedRotations,
+  hasDueTimerRotation,
+  subscribeToRotationBroadcast,
+  type ActiveRotationsResponse,
+} from '@/api/homepageRotation';
 import type { HomepageSection, ProductSummary } from '@/types';
 import {
   ProductCardSkeleton,
@@ -140,6 +153,9 @@ export default function HomePage() {
   }
 
   const [isLoading, setIsLoading] = useState<boolean>(() => Object.keys(sectionsMap).length === 0);
+  const tabIdRef = useRef<string>(`home-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
+  const sectionsListRef = useRef<HomepageSection[]>(Array.from(new Set(Object.values(sectionsMap))));
+  sectionsListRef.current = Array.from(new Set(Object.values(sectionsMap)));
 
   useEffect(() => {
     let isMounted = true;
@@ -150,6 +166,30 @@ export default function HomePage() {
       if (nextSig === lastSectionsSigRef.current) return;
       lastSectionsSigRef.current = nextSig;
       setSectionsMap(buildSectionsMap(sections));
+    };
+
+    const applyRotationPayload = (payload: ActiveRotationsResponse | null, shouldBroadcast = false) => {
+      if (!isMounted || !payload) return;
+      const currentUnique = sectionsListRef.current;
+      if (currentUnique.length === 0) return;
+      const updated = applyActiveRotationsToSections(currentUnique, payload);
+      if (updated !== currentUnique) {
+        // Update ONLY changed sections; preserves scrollY and avoids full-page flicker
+        lastSectionsSigRef.current = getSectionsSignature(updated);
+        setSectionsMap(buildSectionsMap(updated));
+        if (shouldBroadcast) {
+          broadcastRotationSync(payload, tabIdRef.current);
+        }
+      }
+    };
+
+    const syncDueRotations = async (force = false) => {
+      if (!isMounted) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const rotations = sectionsListRef.current.map((s) => s.rotation);
+      if (!force && !hasDueTimerRotation(rotations)) return;
+      const payload = await fetchActiveFeaturedRotations({ includeProducts: true });
+      applyRotationPayload(payload, true);
     };
 
     const loadHomeData = async (forceRefresh = false) => {
@@ -195,21 +235,70 @@ export default function HomePage() {
 
     void loadHomeData(false);
     const unsubscribeAutoRefresh = subscribeToCatalogueAutoRefresh();
+    const unsubscribeRotationBroadcast = subscribeToRotationBroadcast(
+      tabIdRef.current,
+      (payload) => applyRotationPayload(payload, false)
+    );
+
+    const handleResumeSync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void syncDueRotations(false);
+    };
 
     window.addEventListener('dovi-catalogue-synced', syncFromCachedCatalogue);
     window.addEventListener('dovi-merchandising-updated', handleMerchandisingUpdated);
     window.addEventListener('dovi-homepage-placements-updated', handleMerchandisingUpdated);
     window.addEventListener('dovi-products-updated', handleProductsUpdated);
+    window.addEventListener('focus', handleResumeSync);
+    window.addEventListener('online', handleResumeSync);
+    document.addEventListener('visibilitychange', handleResumeSync);
 
     return () => {
       isMounted = false;
       unsubscribeAutoRefresh();
+      unsubscribeRotationBroadcast();
       window.removeEventListener('dovi-catalogue-synced', syncFromCachedCatalogue);
       window.removeEventListener('dovi-merchandising-updated', handleMerchandisingUpdated);
       window.removeEventListener('dovi-homepage-placements-updated', handleMerchandisingUpdated);
       window.removeEventListener('dovi-products-updated', handleProductsUpdated);
+      window.removeEventListener('focus', handleResumeSync);
+      window.removeEventListener('online', handleResumeSync);
+      document.removeEventListener('visibilitychange', handleResumeSync);
     };
   }, []);
+
+  // Schedule one authoritative server-time-synced timer for the earliest due TIMER section
+  // (never resets on rerender, never fires unnecessary polling, preserves scroll position).
+  const rotationScheduleKey = Array.from(new Set(Object.values(sectionsMap)))
+    .map((s) => `${s.key}:${s.rotation?.rotation_mode || ''}:${s.rotation?.rotation_cycle ?? 0}:${s.rotation?.next_rotation_at || ''}`)
+    .join('|');
+
+  useEffect(() => {
+    const uniqueSections = Array.from(new Set(Object.values(sectionsMap)));
+    const delayMs = computeNextRotationDelayMs(uniqueSections.map((s) => s.rotation));
+    if (delayMs === null) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const payload = await fetchActiveFeaturedRotations({ includeProducts: true });
+      if (cancelled || !payload) return;
+      const currentUnique = sectionsListRef.current;
+      const updated = applyActiveRotationsToSections(currentUnique, payload);
+      if (updated !== currentUnique) {
+        lastSectionsSigRef.current = getSectionsSignature(updated);
+        setSectionsMap(buildSectionsMap(updated));
+        broadcastRotationSync(payload, tabIdRef.current);
+      }
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rotationScheduleKey]);
 
   const findSection = (slot: SectionSlotConfig): HomepageSection | null => {
     if (sectionsMap[slot.key]) return sectionsMap[slot.key];
