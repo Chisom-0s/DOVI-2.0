@@ -23,6 +23,11 @@ export default function ProductImageGallery({ images, product }: ProductImageGal
     ? (normalizeUrl(activeImage?.url || activeImage?.image_url) || fallbackImage)
     : fallbackImage;
 
+  // Reset to primary image when switching to a different product
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [product?.id]);
+
   // Reset loading state whenever the image source changes
   useEffect(() => {
     setImageLoaded(false);

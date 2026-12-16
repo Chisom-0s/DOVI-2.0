@@ -191,15 +191,21 @@ export default function Header() {
     user?.profile?.vendor_status === 'APPROVED' ||
     user?.profile?.vendor_status === 'PENDING';
 
+  const isProductDetailRoute = /^\/products\/[^/]+$/.test(path);
+  const isCartRoute = path === '/cart';
+  const hideBrandOnly = isProductDetailRoute || isCartRoute;
   const hideBrandAndAuth = isHomeOrMarketplace;
+  const hideHeaderBrand = hideBrandAndAuth || hideBrandOnly;
   const isCompactTopGuest = hideBrandAndAuth && !isAuthenticated;
 
   return (
     <header className="site-header">
-      <div className={`container site-header__container ${isCompactTopGuest ? 'site-header__container--home-guest' : ''}`}>
-        {/* Brand Logo (hidden on Home, Marketplace & Category browsing pages) + Desktop Primary Nav Links (Row 1, Col 1) */}
+      <div
+        className={`container site-header__container ${isCompactTopGuest ? 'site-header__container--home-guest' : ''} ${hideBrandOnly ? 'site-header__container--no-brand' : ''}`}
+      >
+        {/* Brand Logo (hidden on Home, Marketplace, Product Detail, and Cart routes) + Desktop Primary Nav Links (Row 1, Col 1) */}
         <div className="site-header__brand">
-          {!hideBrandAndAuth && (
+          {!hideHeaderBrand && (
             <Link to="/" className="site-header__logo" aria-label="Dovi Home">
               <img src="/logo.jpg" alt="Dovi" className="site-header__logo-img" />
               <span className="site-header__logo-text">Dovi</span>

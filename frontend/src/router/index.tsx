@@ -1,5 +1,5 @@
 import React from 'react';
-import { createBrowserRouter, RouterProvider, Outlet, Navigate, useParams } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Outlet, Navigate, ScrollRestoration, useParams } from 'react-router-dom';
 import SmartPromptManager from '@/components/common/SmartPromptManager';
 import { PromotionProvider } from '@/contexts/PromotionContext';
 import PromotionalPopup from '@/components/common/PromotionalPopup';
@@ -78,6 +78,7 @@ const router = createBrowserRouter([
   {
     element: (
       <PromotionProvider>
+        <ScrollRestoration />
         <Suspense fallback={<RouteLoader />}>
           <Outlet />
         </Suspense>

@@ -1099,6 +1099,20 @@ h5, h6 { font-size: var(--text-base); }
   .site-header__container--home-guest .site-header__categories-container {
     grid-row: 2;
   }
+
+  /* Product Detail & Cart mobile header: remove empty brand column cleanly without blank space */
+  .site-header__container--no-brand {
+    grid-template-columns: 1fr;
+  }
+
+  .site-header__container--no-brand .site-header__brand {
+    display: none;
+  }
+
+  .site-header__container--no-brand .site-header__actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
 }
 
 /* Main Content Area mobile bottom clearance for fixed BottomNav */

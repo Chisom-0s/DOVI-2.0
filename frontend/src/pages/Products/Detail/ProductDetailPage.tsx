@@ -1,6 +1,6 @@
 import { getProductHomepagePlacement, isDiscountActiveNow, resolveProductSellingPrice } from '@/services/homepagePlacementService';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation, useNavigationType } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { productsApi } from '@/api/products';
 import { recentlyViewedApi } from '@/api/recently-viewed';
@@ -26,7 +26,27 @@ export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const stateProduct = (location.state as { product?: any })?.product;
+
+  // Ensure every newly opened product detail page starts at the absolute top (y = 0)
+  // so the product image is immediately visible on desktop and mobile, while preserving
+  // sensible browser Back/Forward (POP) scroll restoration.
+  useEffect(() => {
+    if (navigationType === 'POP') return;
+    const scrollToTop = () => {
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      } catch {
+        window.scrollTo(0, 0);
+      }
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    };
+    scrollToTop();
+    const rafId = window.requestAnimationFrame(scrollToTop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [id, navigationType]);
 
   const initialProduct = useMemo<Product | null>(() => {
     if (stateProduct && (stateProduct.id === id || stateProduct.slug === id)) {
