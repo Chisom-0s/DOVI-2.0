@@ -1,3 +1,4 @@
+import { useState, useCallback } from 'react';
 import { Toaster } from 'react-hot-toast';
 import '@/utils/toastDedupe';
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -8,6 +9,7 @@ import { PromptEngineProvider } from '@/contexts/PromptEngineContext';
 import { PWAInstallProvider } from '@/contexts/PWAInstallContext';
 import { AppUpdateProvider } from '@/contexts/AppUpdateContext';
 import AppRouter from '@/router';
+import DoviSplashScreen from '@/components/common/DoviSplashScreen';
 import SmartsuppChat from '@/components/common/SmartsuppChat';
 
 // ============================================================
@@ -17,6 +19,22 @@ import SmartsuppChat from '@/components/common/SmartsuppChat';
 // Toaster is outside router so toasts work on any page.
 // ============================================================
 export default function App() {
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      return !sessionStorage.getItem('dovi_splash_shown');
+    }
+    return false;
+  });
+
+  const handleSplashComplete = useCallback(() => {
+    try {
+      sessionStorage.setItem('dovi_splash_shown', 'true');
+    } catch {
+      // ignore storage errors
+    }
+    setShowSplash(false);
+  }, []);
+
   return (
     <ErrorBoundary>
       <AuthProvider>
@@ -25,6 +43,9 @@ export default function App() {
             <AppUpdateProvider>
               <CartProvider>
                 <GiveawayProvider>
+                  {showSplash && (
+                    <DoviSplashScreen onComplete={handleSplashComplete} />
+                  )}
                   <AppRouter />
                   <SmartsuppChat />
                   <Toaster

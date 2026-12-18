@@ -1,218 +1,166 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import ChristmasFireworksCanvas from './splash/ChristmasFireworksCanvas';
+import ChristmasDecorations from './splash/ChristmasDecorations';
+import MerryChristmasMarquee from './splash/MerryChristmasMarquee';
+import DoviChristmasLogo from './splash/DoviChristmasLogo';
+import ChristmasSpinner from './splash/ChristmasSpinner';
+import './splash/splash.css';
 
-export const MIN_SPLASH_DURATION_MS = 300;
-export const SPLASH_FADE_MS = 200;
-export const MAX_SPLASH_WAIT_MS = 1000;
+export const MIN_SPLASH_DURATION_MS = 3500;
+export const SPLASH_FADE_MS = 480;
+export const MAX_SPLASH_WAIT_MS = 10000;
 
 export interface DoviSplashScreenProps {
   onComplete: () => void;
   /**
-   * Indicates whether the initial route / homepage content underneath is ready.
-   * Splash stays visible for at least MIN_SPLASH_DURATION_MS (5 seconds), and
-   * continues displaying until isReady becomes true (up to MAX_SPLASH_WAIT_MS).
+   * Optional readiness signal from parent/route initialization.
+   * Splash stays visible for at least MIN_SPLASH_DURATION_MS (~3.5s)
+   * and waits for both isReady and auth/DOM initialization (up to MAX_SPLASH_WAIT_MS).
    */
   isReady?: boolean;
+  /** Override minimum presentation duration in ms (default: 3500ms) */
+  minDurationMs?: number;
 }
 
-const SPLASH_INLINE_STYLES = `
-    @keyframes doviDotBounce {
-      0%, 80%, 100% { transform: scale(0.4); opacity: 0.4; }
-      40% { transform: scale(1); opacity: 1; }
-    }
-    .dovi-dot-loader {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      margin-top: 36px;
-      height: 20px;
-    }
-    .dovi-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background-color: var(--color-primary, #ff7a00);
-      animation: doviDotBounce 1.4s infinite ease-in-out both;
-    }
-    .dovi-dot:nth-child(1) { animation-delay: -0.32s; }
-    .dovi-dot:nth-child(2) { animation-delay: -0.16s; background-color: var(--color-success, #27ae60); }
-    .dovi-dot:nth-child(3) { animation-delay: 0s; }
-  `;
-
+/**
+ * DoviSplashScreen — Premium Animated Christmas Edition
+ *
+ * Orchestrates:
+ *  - Continuous background fireworks canvas (behind all branding)
+ *  - Flowing Dovi orange & green decorative waves + subtle Christmas accents
+ *  - Continuous seamless left-to-right "MERRY CHRISTMAS" marquee
+ *  - Official Dovi brand logo with proportional Christmas Santa hat + slogan
+ *  - Continuously rotating orange-to-gold loading spinner
+ *  - Crisp "POWERED BY / DOVI GREAT VENTURES LIMITED" company wordmark
+ *
+ * Transitions out smoothly only after BOTH:
+ *  1) The minimum splash duration (~3.5s) has elapsed, AND
+ *  2) Essential application initialization is ready.
+ */
 export default function DoviSplashScreen({
   onComplete,
   isReady = true,
+  minDurationMs = MIN_SPLASH_DURATION_MS,
 }: DoviSplashScreenProps) {
-  const [isAnimated, setIsAnimated] = useState(false);
-  const [minDurationElapsed, setMinDurationElapsed] = useState(false);
-  const [safetyTimeoutElapsed, setSafetyTimeoutElapsed] = useState(false);
-  const [isFadingOut, setIsFadingOut] = useState(false);
+  const { isLoading: authLoading } = useAuth();
 
+  const [isEntered, setIsEntered] = useState(false);
+  const [minElapsed, setMinElapsed] = useState(false);
+  const [domReady, setDomReady] = useState(() =>
+    typeof document !== 'undefined' ? document.readyState !== 'loading' : true
+  );
+  const [logoReady, setLogoReady] = useState(false);
+  const [initTimedOut, setInitTimedOut] = useState(false);
+  const [isExiting, setIsExiting] = useState(false);
+
+  const hasCompletedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
-  const hasStartedExitRef = useRef(false);
-  const hasCompletedRef = useRef(false);
-
-  // Run launch timers strictly once on mount so parent re-renders NEVER restart the 5-second minimum timer.
+  // 1. Trigger smooth entrance animation on mount
   useEffect(() => {
-    // 1. Logo entrance animation shortly after mount
-    const animTimer = setTimeout(() => {
-      setIsAnimated(true);
-    }, 100);
+    const enterRaf = window.requestAnimationFrame(() => {
+      setIsEntered(true);
+    });
+    return () => window.cancelAnimationFrame(enterRaf);
+  }, []);
 
-    // 2. Enforce strict minimum 5-second display duration
-    const minDurationTimer = setTimeout(() => {
-      setMinDurationElapsed(true);
-    }, MIN_SPLASH_DURATION_MS);
+  // 2. Minimum splash presentation timer (3.5s default)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setMinElapsed(true);
+    }, minDurationMs);
+    return () => window.clearTimeout(timer);
+  }, [minDurationMs]);
 
-    // 3. Safety ceiling so slow/offline networks never trap the user indefinitely
-    const safetyTimer = setTimeout(() => {
-      setSafetyTimeoutElapsed(true);
+  // 3. Track DOM readiness & logo load fallback (never blocked by slow 3rd-party widgets)
+  useEffect(() => {
+    const logoFallback = window.setTimeout(() => {
+      setLogoReady(true);
+    }, 600);
+
+    let onDomReady: (() => void) | null = null;
+    if (!domReady && typeof document !== 'undefined') {
+      onDomReady = () => setDomReady(true);
+      document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
+    }
+
+    // Safety ceiling so an unreachable backend never traps the user indefinitely
+    const maxWaitTimer = window.setTimeout(() => {
+      setInitTimedOut(true);
     }, MAX_SPLASH_WAIT_MS);
 
     return () => {
-      clearTimeout(animTimer);
-      clearTimeout(minDurationTimer);
-      clearTimeout(safetyTimer);
-    };
-  }, []);
-
-  // Begin smooth fade-out ONLY after >= 5 seconds have elapsed AND the application is ready
-  useEffect(() => {
-    if (!minDurationElapsed) return;
-    if (!isReady && !safetyTimeoutElapsed) return;
-    if (hasStartedExitRef.current) return;
-
-    hasStartedExitRef.current = true;
-    setIsFadingOut(true);
-
-    const completeTimer = setTimeout(() => {
-      if (!hasCompletedRef.current) {
-        hasCompletedRef.current = true;
-        onCompleteRef.current();
+      window.clearTimeout(logoFallback);
+      window.clearTimeout(maxWaitTimer);
+      if (onDomReady) {
+        document.removeEventListener('DOMContentLoaded', onDomReady);
       }
+    };
+  }, [domReady]);
+
+  const isAppReady = initTimedOut || (isReady && !authLoading && domReady && logoReady);
+
+  // 4. Begin smooth fade-out once BOTH minimum duration AND app initialization are satisfied
+  useEffect(() => {
+    if (!minElapsed || !isAppReady || isExiting) return;
+    setIsExiting(true);
+  }, [minElapsed, isAppReady, isExiting]);
+
+  // 5. Unmount cleanly after CSS fade-out transition completes
+  useEffect(() => {
+    if (!isExiting || hasCompletedRef.current) return;
+    const finishTimer = window.setTimeout(() => {
+      if (hasCompletedRef.current) return;
+      hasCompletedRef.current = true;
+      onCompleteRef.current();
     }, SPLASH_FADE_MS);
 
-    return () => {
-      clearTimeout(completeTimer);
-    };
-  }, [minDurationElapsed, isReady, safetyTimeoutElapsed]);
-
-  // Centered single-column layout keeping elements grouped and visible on all mobile viewports
-  const containerStyles: React.CSSProperties = {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100vw',
-    height: '100dvh',
-    minHeight: '100vh',
-    backgroundColor: '#ffffff',
-    background: '#ffffff',
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center', // Center group vertically
-    zIndex: 999999, // Ensure it covers everything
-    overflow: 'hidden',
-    transition: `opacity ${SPLASH_FADE_MS}ms ease-in-out`,
-    opacity: isFadingOut ? 0 : 1,
-    pointerEvents: isFadingOut ? 'none' : 'auto',
-    padding: 0,
-    margin: 0,
-    border: 'none',
-    boxSizing: 'border-box',
-  };
-
-  const centerSectionStyles: React.CSSProperties = {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    maxWidth: '360px',
-    padding: '0 24px',
-    boxSizing: 'border-box',
-    border: 'none',
-    background: 'transparent',
-  };
-
-  const logoStyles: React.CSSProperties = {
-    width: 'auto',
-    height: 'auto',
-    maxWidth: 'min(220px, 65vw)',
-    maxHeight: 'min(220px, 32vh)',
-    aspectRatio: '1 / 1',
-    objectFit: 'contain',
-    objectPosition: 'center',
-    mixBlendMode: 'multiply',
-    display: 'block',
-    border: 'none',
-    outline: 'none',
-    boxShadow: 'none',
-    transition: 'transform 800ms cubic-bezier(0.16, 1, 0.3, 1), opacity 800ms ease-out',
-    transform: isAnimated ? 'scale(1)' : 'scale(0.92)',
-    opacity: isAnimated ? 1 : 0,
-  };
+    return () => window.clearTimeout(finishTimer);
+  }, [isExiting]);
 
   return (
-    <div style={containerStyles} role="status" aria-label="Loading DOVI">
-      <style dangerouslySetInnerHTML={{ __html: SPLASH_INLINE_STYLES }} />
+    <div
+      className={`dovi-xmas-splash${isExiting ? ' dovi-xmas-splash--exiting' : ''}`}
+      style={{ touchAction: 'none' }}
+      aria-label="Dovi Shop Christmas Welcome Screen"
+    >
+      {/* Background Layer 1: Continuously Animated Fireworks */}
+      <ChristmasFireworksCanvas />
 
-      <div style={centerSectionStyles}>
-        {/* Middle Area: Official Dovi Dove Logo */}
-        <img
-          src="/logo.jpg?v=2"
-          alt="Dovi Logo"
-          style={logoStyles}
-        />
+      {/* Background Layer 2: Flowing Orange/Green Waves & Subtle Festive Decorations */}
+      <ChristmasDecorations />
 
-        {/* Tagline directly beneath the logo */}
-        <p
-          style={{
-            margin: '14px 0 0 0',
-            fontSize: '16px',
-            fontWeight: 600,
-            color: '#4b5563',
-            letterSpacing: '0.2px',
-            transition: 'opacity 1000ms ease-out',
-            opacity: isAnimated ? 1 : 0,
-            textAlign: 'center',
-          }}
-        >
-          Shop Smart. Feel Good.
-        </p>
+      {/* Foreground Top Zone: Continuous Left-to-Right "MERRY CHRISTMAS" */}
+      <header className="dovi-xmas-top-zone">
+        <MerryChristmasMarquee />
+      </header>
 
-        {/* Circular Dot Pulsing Loader */}
-        <div className="dovi-dot-loader">
-          <div className="dovi-dot" />
-          <div className="dovi-dot" />
-          <div className="dovi-dot" />
-        </div>
-      </div>
-
-      {/* Bottom of Splash Screen: Subtle, Professional Company Attribution */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))',
-          left: 0,
-          right: 0,
-          textAlign: 'center',
-          fontSize: '13px',
-          fontWeight: 500,
-          color: '#9ca3af',
-          letterSpacing: '0.2px',
-          transition: 'opacity 1000ms ease-out',
-          opacity: isAnimated ? 1 : 0,
-          padding: '0 16px',
-          boxSizing: 'border-box',
-        }}
+      {/* Foreground Center Zone: Official Dovi Christmas Logo, Slogan & Rotating Spinner */}
+      <main
+        className={`dovi-xmas-center-zone${isEntered ? ' dovi-xmas-center-zone--visible' : ''}`}
       >
-        Powered by DOVIGRADE VENTURES LTD.
-      </div>
+        <DoviChristmasLogo onLogoLoad={() => setLogoReady(true)} />
+        <ChristmasSpinner />
+      </main>
+
+      {/* Foreground Bottom Zone: Official Company Wordmark */}
+      <footer
+        className={`dovi-xmas-bottom-zone${isEntered ? ' dovi-xmas-bottom-zone--visible' : ''}`}
+      >
+        <div className="dovi-xmas-wordmark-backdrop">
+          <div className="dovi-xmas-powered-row">
+            <span className="dovi-xmas-powered-line" aria-hidden="true" />
+            <span className="dovi-xmas-powered-label">POWERED BY</span>
+            <span
+              className="dovi-xmas-powered-line dovi-xmas-powered-line--right"
+              aria-hidden="true"
+            />
+          </div>
+          <p className="dovi-xmas-company-name">DOVI GREAT VENTURES LIMITED</p>
+        </div>
+      </footer>
     </div>
   );
 }
