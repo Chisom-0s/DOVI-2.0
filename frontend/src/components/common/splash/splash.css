@@ -7,8 +7,9 @@
   position: fixed;
   inset: 0;
   width: 100%;
+  height: 100%;
   height: 100dvh;
-  min-height: 100vh;
+  max-height: 100dvh;
   z-index: 999999;
   background: radial-gradient(
     ellipse 95% 75% at 50% 45%,
@@ -69,7 +70,7 @@
   top: 0;
   left: 0;
   width: 100%;
-  height: clamp(72px, 12.5vh, 132px);
+  height: clamp(62px, 11dvh, 124px);
   display: block;
 }
 
@@ -78,7 +79,7 @@
   bottom: 0;
   left: 0;
   width: 100%;
-  height: clamp(68px, 11.5vh, 124px);
+  height: clamp(54px, 9.5dvh, 112px);
   display: block;
 }
 
@@ -87,7 +88,7 @@
   position: absolute;
   top: calc(-4px + env(safe-area-inset-top, 0px));
   left: calc(-4px + env(safe-area-inset-left, 0px));
-  width: clamp(112px, 31vw, 178px);
+  width: clamp(98px, 28vw, 170px);
   height: auto;
   pointer-events: none;
   z-index: 3;
@@ -119,7 +120,7 @@
   position: absolute;
   bottom: calc(-4px + env(safe-area-inset-bottom, 0px));
   left: calc(-2px + env(safe-area-inset-left, 0px));
-  width: clamp(118px, 32vw, 184px);
+  width: clamp(92px, 26vw, 168px);
   height: auto;
   pointer-events: none;
   z-index: 3;
@@ -153,7 +154,7 @@
   position: relative;
   z-index: 10;
   width: 100%;
-  padding-top: clamp(74px, 12.2vh, 118px);
+  padding-top: clamp(64px, 11dvh, 112px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -414,14 +415,14 @@
 }
 
 /* ============================================================================
-   Bottom Zone: Company Wordmark (POWERED BY / DOVI GREAT VENTURES LIMITED)
+   Bottom Zone: Company Wordmark (POWERED BY / DOVIGRADE VENTURES LIMITED)
    ============================================================================ */
 
 .dovi-xmas-bottom-zone {
   position: relative;
   z-index: 10;
   width: 100%;
-  padding: 0 20px clamp(74px, 12.2vh, 116px);
+  padding: 0 14px clamp(68px, 11.2dvh, 112px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -440,11 +441,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 6px 14px;
+  max-width: 100%;
+  padding: 6px 10px;
   border-radius: 14px;
+  box-sizing: border-box;
   background: radial-gradient(
     ellipse at center,
-    rgba(255, 255, 255, 0.92) 55%,
+    rgba(255, 255, 255, 0.94) 55%,
     rgba(255, 255, 255, 0) 100%
   );
 }
@@ -453,12 +456,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 5px;
+  max-width: 100%;
 }
 
 .dovi-xmas-powered-line {
-  width: clamp(24px, 8vw, 48px);
+  width: clamp(20px, 7vw, 46px);
   height: 1px;
   background: linear-gradient(90deg, rgba(11, 93, 36, 0.12), rgba(11, 93, 36, 0.55));
 }
@@ -469,9 +473,9 @@
 
 .dovi-xmas-powered-label {
   font-family: var(--font-sans, 'Inter', system-ui, -apple-system, sans-serif);
-  font-size: clamp(10px, 2.5vw, 11.5px);
+  font-size: clamp(9.5px, 2.4vw, 11.5px);
   font-weight: 700;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: #0f682b;
   line-height: 1.2;
@@ -479,42 +483,67 @@
 
 .dovi-xmas-company-name {
   margin: 0;
+  max-width: 100%;
   font-family: var(--font-sans, 'Inter', system-ui, -apple-system, sans-serif);
-  font-size: clamp(12.5px, 3.4vw, 16px);
+  font-size: clamp(11px, 3.2vw, 15.5px);
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #094f1e;
   text-align: center;
   line-height: 1.3;
+  white-space: nowrap;
 }
 
 /* ============================================================================
-   Short Viewport & Landscape Mobile Tuning
+   Short Viewport & Compact Mobile Tuning (Android Chrome / Safari UI bars)
    ============================================================================ */
 
-@media (max-height: 620px) {
-  .dovi-xmas-wave-top {
-    height: 60px;
+@media (max-width: 350px) {
+  .dovi-xmas-company-name {
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    white-space: normal;
   }
-  .dovi-xmas-wave-bottom {
-    height: 58px;
-  }
+}
+
+@media (max-height: 700px) {
   .dovi-xmas-top-zone {
-    padding-top: 56px;
+    padding-top: clamp(58px, 10dvh, 84px);
   }
   .dovi-xmas-logo-frame {
-    width: clamp(165px, 42vh, 215px);
+    width: clamp(185px, 52vw, 240px);
   }
   .dovi-xmas-spinner-wrap {
-    margin-top: 14px;
+    margin-top: clamp(14px, 2.8dvh, 24px);
   }
   .dovi-xmas-bottom-zone {
-    padding-bottom: 58px;
+    padding-bottom: clamp(60px, 10dvh, 84px);
+  }
+}
+
+@media (max-height: 600px) {
+  .dovi-xmas-wave-top {
+    height: 52px;
+  }
+  .dovi-xmas-wave-bottom {
+    height: 48px;
+  }
+  .dovi-xmas-top-zone {
+    padding-top: 48px;
+  }
+  .dovi-xmas-logo-frame {
+    width: clamp(150px, 38dvh, 195px);
+  }
+  .dovi-xmas-spinner-wrap {
+    margin-top: 12px;
+  }
+  .dovi-xmas-bottom-zone {
+    padding-bottom: 52px;
   }
   .dovi-xmas-gifts-accent,
   .dovi-xmas-pine-accent {
-    width: 96px;
+    width: 82px;
   }
 }
 

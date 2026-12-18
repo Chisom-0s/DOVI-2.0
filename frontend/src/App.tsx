@@ -19,19 +19,11 @@ import SmartsuppChat from '@/components/common/SmartsuppChat';
 // Toaster is outside router so toasts work on any page.
 // ============================================================
 export default function App() {
-  const [showSplash, setShowSplash] = useState(() => {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      return !sessionStorage.getItem('dovi_splash_shown');
-    }
-    return false;
-  });
+  // Show Christmas splash screen on every initial visit and full page refresh.
+  // Stays dismissed across in-app SPA route transitions since App remains mounted.
+  const [showSplash, setShowSplash] = useState(true);
 
   const handleSplashComplete = useCallback(() => {
-    try {
-      sessionStorage.setItem('dovi_splash_shown', 'true');
-    } catch {
-      // ignore storage errors
-    }
     setShowSplash(false);
   }, []);
 

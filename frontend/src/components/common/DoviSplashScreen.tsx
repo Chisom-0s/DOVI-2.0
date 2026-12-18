@@ -7,7 +7,7 @@ import DoviChristmasLogo from './splash/DoviChristmasLogo';
 import ChristmasSpinner from './splash/ChristmasSpinner';
 import './splash/splash.css';
 
-export const MIN_SPLASH_DURATION_MS = 3500;
+export const MIN_SPLASH_DURATION_MS = 5000;
 export const SPLASH_FADE_MS = 480;
 export const MAX_SPLASH_WAIT_MS = 10000;
 
@@ -15,11 +15,11 @@ export interface DoviSplashScreenProps {
   onComplete: () => void;
   /**
    * Optional readiness signal from parent/route initialization.
-   * Splash stays visible for at least MIN_SPLASH_DURATION_MS (~3.5s)
+   * Splash stays visible for at least MIN_SPLASH_DURATION_MS (5 seconds)
    * and waits for both isReady and auth/DOM initialization (up to MAX_SPLASH_WAIT_MS).
    */
   isReady?: boolean;
-  /** Override minimum presentation duration in ms (default: 3500ms) */
+  /** Override minimum presentation duration in ms (default: 5000ms) */
   minDurationMs?: number;
 }
 
@@ -32,10 +32,10 @@ export interface DoviSplashScreenProps {
  *  - Continuous seamless left-to-right "MERRY CHRISTMAS" marquee
  *  - Official Dovi brand logo with proportional Christmas Santa hat + slogan
  *  - Continuously rotating orange-to-gold loading spinner
- *  - Crisp "POWERED BY / DOVI GREAT VENTURES LIMITED" company wordmark
+ *  - Crisp "POWERED BY / DOVIGRADE VENTURES LIMITED" company wordmark
  *
  * Transitions out smoothly only after BOTH:
- *  1) The minimum splash duration (~3.5s) has elapsed, AND
+ *  1) The minimum splash duration (5 seconds) has elapsed, AND
  *  2) Essential application initialization is ready.
  */
 export default function DoviSplashScreen({
@@ -158,7 +158,7 @@ export default function DoviSplashScreen({
               aria-hidden="true"
             />
           </div>
-          <p className="dovi-xmas-company-name">DOVI GREAT VENTURES LIMITED</p>
+          <p className="dovi-xmas-company-name">DOVIGRADE VENTURES LIMITED</p>
         </div>
       </footer>
     </div>
